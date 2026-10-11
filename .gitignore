@@ -3,12 +3,17 @@
 .env.local
 .env.*.local
 !.env.example
+.streamlit/secrets.toml
 
 # Virtual Environments
 .venv/
 venv/
 ENV/
 env/
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/
 
 # Python Cache & Bytecode
 __pycache__/

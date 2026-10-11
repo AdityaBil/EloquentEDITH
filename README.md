@@ -1,6 +1,6 @@
 # ✍️ C2 English Writing Assistant
 
-An elite, high-precision English writing and vocabulary assistant powered by modern LLM APIs (**Groq**, **OpenAI**, **OpenRouter**, or custom OpenAI-compatible endpoints).
+An elite, high-precision English writing and vocabulary assistant with a modern React frontend and FastAPI backend. It is powered by modern LLM APIs (**Groq**, **OpenAI**, **OpenRouter**, or custom endpoints).
 
 Designed specifically for writers, researchers, students, and professionals who want **C1/C2 proficiency**, syntactic elegance, and deep lexical nuance without running heavy local models.
 
@@ -19,198 +19,118 @@ Designed specifically for writers, researchers, students, and professionals who 
 
 ---
 
-## 💻 Hardware Requirements
-
-> **No dedicated GPU or local model download is required.**
-
-The application runs smoothly on any low-spec laptop or desktop. All computational heavy lifting happens remotely on the LLM API provider's infrastructure.
-
----
-
-## 🚀 Quick Start Guide
-
-### 1. Clone or Open the Repository
-
-```bash
-cd llama3-c2-writing-assistant
-```
-
-### 2. Create and Activate a Virtual Environment
-
-**On Windows (PowerShell):**
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-**On Windows (Command Prompt):**
-```cmd
-python -m venv .venv
-.\.venv\Scripts\activate.bat
-```
-
-**On macOS / Linux:**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-### 3. Install Lightweight Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-*(This takes only a few seconds as it installs only Streamlit, python-dotenv, and lightweight API SDKs).*
-
----
-
-## 🔑 API Configuration
-
-### Step 1: Create your `.env` file
-
-Copy `.env.example` to `.env`:
-
-**Windows (PowerShell):**
-```powershell
-Copy-Item .env.example .env
-```
-
-**macOS / Linux / Git Bash:**
-```bash
-cp .env.example .env
-```
-
-### Step 2: Add your API Key
-
-Open `.env` in any text editor and add your key:
-
-```env
-# Primary LLM Provider: 'groq', 'openai', 'openrouter', or 'custom'
-LLM_PROVIDER=groq
-
-# Your API Key
-LLM_API_KEY=gsk_your_groq_api_key_here
-
-# Model name
-LLM_MODEL=llama-3.3-70b-versatile
-```
-
-#### Where to get API keys:
-- **Groq (Recommended - Free & Blazing Fast)**: [console.groq.com/keys](https://console.groq.com/keys)
-- **OpenAI**: [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
-- **OpenRouter**: [openrouter.ai/keys](https://openrouter.ai/keys)
-
-*(Note: You can also enter or change your API key directly in the Streamlit sidebar at any time).*
-
----
-
-## 🖥️ Running the Application
-
-Launch the Streamlit web interface:
-
-```bash
-streamlit run app.py
-```
-
-The app will open automatically in your browser at `http://localhost:8501`.
-
----
-
-## 🎯 Application Modes & Capabilities
-
-```
-╔══════════════════════════════════════════════╗
-║        C2 ENGLISH WRITING ASSISTANT         ║
-║      Precision • Elegance • Vocabulary      ║
-╠══════════════════════════════════════════════╣
-║  Mode: [Enhance] [Synonyms] [Polish]         ║
-║  Style: [Natural C2 ▼]                       ║
-╚══════════════════════════════════════════════╝
-```
-
-### 1. ✨ Enhance Phrase
-Rewrites ordinary prose into sophisticated C1/C2 English while preserving meaning, intent, factual integrity, and emotional register.
-- **Example Input:** `"This is an ideal opportunity."`
-- **Output:** `"This constitutes an exceptionally auspicious opportunity."`
-- **Lexical Insights:** Explains specific lexical choices (e.g. *auspicious* = conveying favorable prospects for future success).
-
-### 2. 📚 C2 Synonyms
-Provides 5–8 high-caliber alternatives with explicit semantic distinctions, registers, and examples.
-- **Example Input:** `"ideal"`
-- **Structured Cards:**
-  - **OPTIMAL**: Best or most favorable under particular conditions.
-  - **EXEMPLARY**: Serving as an outstanding model or benchmark.
-  - **QUINTESSENTIAL**: Representing the purest, most characteristic embodiment.
-  - **CONSUMMATE**: Demonstrating the highest degree of mastery or perfection.
-  - **AUSPICIOUS**: Indicating favorable circumstances or future success.
-- **Contextual Interchangeability Note:** Clarifies why these words cannot be swapped universally.
-
-### 3. 🖋️ Polish (Preserve Voice)
-Refines flow, rhythm, and clarity without turning the author's style into generic AI prose.
-- **Example Input:** `"Even though I disagree with this philosophy, studying it taught me how to embrace boredom."`
-- **Output:** `"Although I fundamentally disagree with this philosophy, engaging with it nevertheless taught me the discipline of embracing boredom."`
-
----
-
 ## 📁 Project Structure
 
 ```text
 llama3-c2-writing-assistant/
 │
-├── app.py                  # Lightweight Streamlit frontend
+├── frontend/               # React (Vite) frontend application
+├── api.py                  # FastAPI backend
 ├── llm_client.py           # Provider-agnostic API client (Groq, OpenAI, Custom)
 ├── prompts.py              # Elite C1/C2 system instructions, modes & style presets
-├── requirements.txt        # Lightweight dependencies (no PyTorch / GPU required)
+├── requirements-api.txt    # Backend dependencies
 ├── .env.example            # Environment configuration template
-├── .gitignore              # Ignores .env, .venv, caches, and weight files
-├── README.md               # Documentation & setup guide
-│
+├── app.py                  # Legacy Streamlit local prototype
 └── training/               # Optional legacy QLoRA fine-tuning pipeline
-    ├── README.md           # Instructions for offline fine-tuning
-    ├── requirements.txt    # Heavy ML dependencies (PyTorch, Transformers, PEFT)
-    ├── train.py            # QLoRA fine-tuning script
-    ├── prep_data.py        # Dataset preprocessing
-    ├── inference.py        # Local CLI inference
-    ├── c2_engine.py        # Local 4-bit model engine
-    ├── data/               # Seed dataset
-    └── llama-3-c2-adapter/ # LoRA checkpoints
 ```
 
 ---
 
-## ☁️ Deployment Guide
+## 🚀 Local Development Setup
 
-The application is 100% cloud-ready and can be deployed with zero GPU requirements on any of the following platforms:
+### 1. Backend (FastAPI)
 
-### 1. Streamlit Community Cloud (Recommended & Free)
-1. Push this repository to your GitHub account.
-2. Go to [share.streamlit.io](https://share.streamlit.io/) and click **New App**.
-3. Select your repository, branch (`main`), and set **Main file path** to `app.py`.
-4. In **Advanced Settings -> Secrets**, paste your API credentials:
-   ```toml
-   LLM_PROVIDER = "groq"
-   LLM_API_KEY = "gsk_your_groq_api_key"
-   LLM_MODEL = "llama-3.3-70b-versatile"
+1. Create a virtual environment and install dependencies:
+   ```bash
+   python -m venv .venv
+   # Windows: .\.venv\Scripts\activate
+   # Mac/Linux: source .venv/bin/activate
+   pip install -r requirements-api.txt
    ```
-5. Click **Deploy**!
+2. Copy `.env.example` to `.env` and configure your keys.
+3. Start the API server:
+   ```bash
+   uvicorn api:app --host 0.0.0.0 --port 8000
+   ```
+   *The API will run on `http://localhost:8000`. Test it by visiting `http://localhost:8000/health`.*
 
-### 2. Hugging Face Spaces
-1. Create a new Space on [huggingface.co/spaces](https://huggingface.co/spaces) selecting the **Streamlit** SDK.
-2. Push your files or connect your GitHub repository.
-3. In **Settings -> Variables and Secrets**, add `LLM_API_KEY` (and optionally `LLM_PROVIDER`, `LLM_MODEL`).
+### 2. Frontend (React + Vite)
 
-### 3. Docker / Render / Railway / Google Cloud Run
-Build and run the container locally or on any cloud container service:
-```bash
-docker build -t c2-writing-assistant .
-docker run -p 8501:8501 -e LLM_API_KEY=your_key c2-writing-assistant
-```
+1. Navigate to the `frontend` directory:
+   ```bash
+   cd frontend
+   ```
+2. Install Node dependencies:
+   ```bash
+   npm install
+   ```
+3. Set up the frontend environment variable (in `frontend/.env`):
+   ```env
+   VITE_API_BASE_URL=http://localhost:8000
+   ```
+4. Start the development server:
+   ```bash
+   npm run dev
+   ```
+   *The UI will be available at `http://localhost:5173`.*
+
+---
+
+## ☁️ Public Deployment Guide
+
+This repository is structured for a two-service deployment on Render without committing any API keys.
+
+The included `render.yaml` can create both services automatically:
+
+- `eloquentedith-api`: FastAPI backend
+- `eloquentedith-web`: React/Vite static frontend
+
+### 1. Deploy the Backend (Render)
+
+1. Go to [Render](https://render.com/) and create a new **Web Service**.
+2. Connect the GitHub repository containing this code.
+3. Use the following configuration:
+   - **Name**: `eloquentedith-api`
+   - **Root Directory**: leave blank
+   - **Runtime**: Python 3
+   - **Build Command**: `pip install -r requirements-api.txt`
+   - **Start Command**: `uvicorn api:app --host 0.0.0.0 --port $PORT`
+   - **Health Check Path**: `/health`
+4. Add the following **Environment Variables** in the Render dashboard:
+   - `LLM_PROVIDER`: `groq`
+   - `LLM_API_KEY`: *(Your secure API key)*
+   - `LLM_MODEL`: `qwen/qwen3.8-27b` (or your preferred working model)
+   - `ENABLE_API_DOCS`: `false`
+   - `FRONTEND_ORIGIN`: `https://eloquentedith-web.onrender.com` (update if Render assigns a different URL)
+
+### 2. Deploy the Frontend (Render Static Site)
+
+1. In the same Render project, create a **Static Site**.
+2. Connect the same repository and branch.
+3. Use the following configuration:
+   - **Name**: `eloquentedith-web`
+   - **Root Directory**: `frontend`
+   - **Build Command**: `npm ci && npm run build`
+   - **Publish Directory**: `dist`
+4. Add the following **Environment Variable**:
+   - `VITE_API_BASE_URL`: `https://eloquentedith-api.onrender.com` (use the actual backend URL)
+5. Deploy the static site.
+
+After both services are deployed, update the backend's `FRONTEND_ORIGIN` to the exact public frontend URL and redeploy the backend.
 
 ---
 
 ## 🛡️ Security & Privacy
 
-- `.env` is included in `.gitignore` to prevent committing sensitive API keys.
-- Never hardcode API keys into code files.
-- The modular client supports on-premise / local OpenAI-compatible endpoints (e.g., Ollama or vLLM) if you require complete data isolation.
+- `.env` files are included in `.gitignore` to prevent committing sensitive API keys.
+- **Never expose `LLM_API_KEY` to the frontend JavaScript.** It must remain securely in the backend.
+- **Configure CORS properly**: Set the `FRONTEND_ORIGIN` environment variable in production so the API only accepts requests from your deployed frontend domain.
+
+---
+
+## Legacy Prototype
+
+The previous local prototype built in Streamlit remains available in `app.py`. It can still be used locally for development or quick tests:
+```bash
+streamlit run app.py
+```
