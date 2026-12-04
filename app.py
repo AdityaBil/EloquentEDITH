@@ -219,16 +219,20 @@ with st.sidebar:
 
     if provider_key == "groq":
         model_options = ["qwen/qwen3.8-27b", "groq/compound-mini", "groq/compound", "openai/gpt-oss-20b", "openai/gpt-oss-120b", "Custom Groq Model..."]
-        model_choice = st.selectbox("Model", options=model_options, index=0)
+        model_idx = model_options.index(default_model) if (provider_key == env_provider and default_model in model_options) else 0
+        model_choice = st.selectbox("Model", options=model_options, index=model_idx)
         if model_choice == "Custom Groq Model...":
-            active_model = st.text_input("Custom Model ID", value="qwen/qwen3.8-27b")
+            custom_default = default_model if (provider_key == env_provider and default_model not in model_options) else "qwen/qwen3.8-27b"
+            active_model = st.text_input("Custom Model ID", value=custom_default)
         else:
             active_model = model_choice
     elif provider_key == "openai":
         model_options = ["gpt-4o-mini", "gpt-4o", "Custom OpenAI Model..."]
-        model_choice = st.selectbox("Model", options=model_options, index=0)
+        model_idx = model_options.index(default_model) if (provider_key == env_provider and default_model in model_options) else 0
+        model_choice = st.selectbox("Model", options=model_options, index=model_idx)
         if model_choice == "Custom OpenAI Model...":
-            active_model = st.text_input("Custom Model ID", value="gpt-4o-mini")
+            custom_default = default_model if (provider_key == env_provider and default_model not in model_options) else "gpt-4o-mini"
+            active_model = st.text_input("Custom Model ID", value=custom_default)
         else:
             active_model = model_choice
     elif provider_key == "openrouter":
@@ -248,28 +252,42 @@ with st.sidebar:
             help="E.g., http://localhost:11434/v1 for Ollama, https://api.together.xyz/v1, etc."
         )
 
-    # API Key Handling (Env Var vs Manual Input)
-    env_api_key = llm_client.get_config_val("LLM_API_KEY", "")
+    # API Key Handling (Keep server secrets strictly server-side; never pre-fill into browser widget state)
+    provider_secret_keys = {
+        "groq": "GROQ_API_KEY",
+        "openai": "OPENAI_API_KEY",
+        "openrouter": "OPENROUTER_API_KEY",
+    }
+    server_api_key = ""
+    if provider_key in provider_secret_keys:
+        server_api_key = llm_client.get_config_val(provider_secret_keys[provider_key], "")
+    if not server_api_key and (provider_key == env_provider or not env_provider):
+        server_api_key = llm_client.get_config_val("LLM_API_KEY", "")
+
     if provider_key != "demo":
-        api_key_input = st.text_input(
+        api_key_override = st.text_input(
             f"{provider_key.upper()} API Key",
-            value=env_api_key,
+            value="",
             type="password",
-            help="Reads from .env / secrets by default. You can also paste your key directly here.",
+            placeholder="Using configured server secret..." if server_api_key else "Paste API key...",
+            help="Leave blank to use the configured server secret, or paste your own key to override it for this session.",
         )
+        effective_api_key = api_key_override.strip() or server_api_key
+        if server_api_key and not api_key_override.strip():
+            st.caption("🔐 Server API key configured.")
     else:
-        api_key_input = "demo-mode"
+        effective_api_key = "demo-mode"
 
     # Test Connection Button
     col_conn1, col_conn2 = st.columns([1, 1])
     with col_conn1:
         if st.button("🔌 Test API", use_container_width=True):
-            if not api_key_input:
+            if not effective_api_key:
                 st.sidebar.error("Please provide an API key.")
             else:
                 test_client = LLMClient(
                     provider=provider_key,
-                    api_key=api_key_input,
+                    api_key=effective_api_key,
                     model=active_model,
                     base_url=custom_base_url,
                     timeout=10.0,
@@ -294,7 +312,7 @@ with st.sidebar:
         "Temperature",
         min_value=0.0,
         max_value=1.5,
-        value=float(os.getenv("LLM_TEMPERATURE", "0.7")),
+        value=float(llm_client.get_config_val("LLM_TEMPERATURE", "0.7")),
         step=0.05,
         help="Lower values yield more focused, deterministic phrasing; higher values encourage creative flair."
     )
@@ -302,7 +320,7 @@ with st.sidebar:
         "Max Output Tokens",
         min_value=128,
         max_value=2048,
-        value=int(os.getenv("LLM_MAX_TOKENS", "768")),
+        value=int(llm_client.get_config_val("LLM_MAX_TOKENS", "768")),
         step=64,
         help="Maximum length of the generated response."
     )
@@ -329,9 +347,9 @@ st.markdown('<div class="main-header">✍️ C2 English Writing Assistant</div>'
 st.markdown('<div class="sub-header">Precision • Elegance • Nuance • Vocabulary</div>', unsafe_allow_html=True)
 
 # Check API Key Readiness
-if not api_key_input:
+if not effective_api_key:
     st.info(
-        "👋 **Welcome!** To get started, provide your API key in the sidebar or create a `.env` file from `.env.example`.\n\n"
+        "👋 **Welcome!** To get started, provide your API key in the sidebar or configure Streamlit Secrets / `.env`.\n\n"
         "💡 *Tip: Groq offers free, ultra-fast API keys at [console.groq.com](https://console.groq.com/keys).*"
     )
 
@@ -342,13 +360,13 @@ if not api_key_input:
 
 def execute_llm_request(messages: list) -> GenerationResult | None:
     """Execute LLM request with structured error handling and visual feedback."""
-    if not api_key_input:
-        st.error("⚠️ **Missing API Key**: Please enter your API key in the sidebar or configure `.env`.")
+    if not effective_api_key:
+        st.error("⚠️ **Missing API Key**: Please enter your API key in the sidebar or configure Secrets / `.env`.")
         return None
 
     client = LLMClient(
         provider=provider_key,
-        api_key=api_key_input,
+        api_key=effective_api_key,
         model=active_model,
         base_url=custom_base_url,
     )
