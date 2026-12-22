@@ -452,6 +452,20 @@ class LLMClient:
         # General error fallback
         raise LLMClientError(f"API Error ({self.provider.upper()}): {err_msg}") from exc
 
+    def warm_connection(self) -> bool:
+        """Open and cache a persistent HTTP/TLS connection pool with zero token cost."""
+        if self.provider == "demo" or not self.api_key:
+            return False
+        try:
+            if self.provider == "groq":
+                client = self._get_groq_client(self.api_key)
+            else:
+                client = self._get_openai_compatible_client(self.api_key, self.base_url)
+            client.models.list()
+            return True
+        except Exception:
+            return False
+
     def test_connection(self) -> Tuple[bool, str]:
         """Send a lightweight test message to verify API credentials and connectivity."""
         if self.provider == "demo":

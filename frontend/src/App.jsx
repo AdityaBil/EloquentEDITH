@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -11,6 +11,8 @@ import {
   Menu,
   PenLine,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   WandSparkles,
   X,
@@ -67,16 +69,65 @@ const GRAMMAR_LEVELS = [
   { id: "polite", label: "Polite", hint: "Friendly tone" },
 ];
 
+const DEFAULT_TEMPERATURE = 0.7;
+const DEFAULT_MAX_TOKENS = 768;
+const DEFAULT_GRAMMAR_TEMPERATURE = 0.0;
+const DEFAULT_GRAMMAR_MAX_TOKENS = 512;
+const GENERATE_CACHE_MAX = 40;
+
+function tempLabel(value) {
+  if (value <= 0.2) return "Focused";
+  if (value <= 0.85) return "Balanced";
+  return "Creative";
+}
+
 function App() {
   const [mode, setMode] = useState("enhance");
   const [style, setStyle] = useState("Natural C2");
   const [grammarLevel, setGrammarLevel] = useState("minimal");
+  const [temperature, setTemperature] = useState(DEFAULT_TEMPERATURE);
+  const [maxTokens, setMaxTokens] = useState(DEFAULT_MAX_TOKENS);
+  const [grammarTemperature, setGrammarTemperature] = useState(DEFAULT_GRAMMAR_TEMPERATURE);
+  const [grammarMaxTokens, setGrammarMaxTokens] = useState(DEFAULT_GRAMMAR_MAX_TOKENS);
   const [input, setInput] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [apiStatus, setApiStatus] = useState("waking"); // "waking" | "ready" | "offline"
+
+  // Ephemeral in-memory cache only (zero localStorage/sessionStorage/IndexedDB)
+  const generateCacheRef = useRef(new Map());
+  const generateAbortRef = useRef(null);
+
+  const isGrammarMode = mode === "grammar";
+  const activeTemp = isGrammarMode ? grammarTemperature : temperature;
+  const activeMaxTokens = isGrammarMode ? grammarMaxTokens : maxTokens;
+  const isCustomParams = isGrammarMode
+    ? grammarTemperature !== DEFAULT_GRAMMAR_TEMPERATURE || grammarMaxTokens !== DEFAULT_GRAMMAR_MAX_TOKENS
+    : temperature !== DEFAULT_TEMPERATURE || maxTokens !== DEFAULT_MAX_TOKENS;
+
+  const tempPercent = Math.max(0, Math.min(100, (activeTemp / 1.5) * 100));
+  const tokensPercent = Math.max(0, Math.min(100, ((activeMaxTokens - 128) / (2048 - 128)) * 100));
+
+  // Quietly wake Render backend & open TLS pool as soon as the app loads
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_BASE}/health`, { signal: controller.signal })
+      .then((res) => setApiStatus(res.ok ? "ready" : "offline"))
+      .catch((err) => {
+        if (err && err.name === "AbortError") return;
+        setApiStatus("offline");
+      });
+    return () => {
+      controller.abort();
+      if (generateAbortRef.current) {
+        generateAbortRef.current.abort();
+        generateAbortRef.current = null;
+      }
+    };
+  }, []);
 
   const current = MODES[mode];
   const Icon = current.icon;
@@ -88,7 +139,22 @@ function App() {
     return "C2 version";
   }, [mode]);
 
+  function resetParameters() {
+    if (isGrammarMode) {
+      setGrammarTemperature(DEFAULT_GRAMMAR_TEMPERATURE);
+      setGrammarMaxTokens(DEFAULT_GRAMMAR_MAX_TOKENS);
+    } else {
+      setTemperature(DEFAULT_TEMPERATURE);
+      setMaxTokens(DEFAULT_MAX_TOKENS);
+    }
+  }
+
   function selectMode(nextMode) {
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort();
+      generateAbortRef.current = null;
+    }
+    setLoading(false);
     setMode(nextMode);
     setInput("");
     setResult(null);
@@ -97,6 +163,11 @@ function App() {
   }
 
   function handoffToMode(nextMode, nextText) {
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort();
+      generateAbortRef.current = null;
+    }
+    setLoading(false);
     setMode(nextMode);
     setInput(nextText || "");
     setResult(null);
@@ -112,10 +183,30 @@ function App() {
   }
 
   async function generate() {
-    if (!input.trim()) {
+    const trimmed = input.trim();
+    if (!trimmed) {
       setError(mode === "synonyms" ? "Enter a word or concept first." : "Add some writing first.");
       return;
     }
+
+    const roundedTemp = Number(temperature.toFixed(2));
+    const cacheKey = `${mode}::${style}::${roundedTemp}::${maxTokens}::${trimmed}`;
+    const cache = generateCacheRef.current;
+    if (cache.has(cacheKey)) {
+      const hit = cache.get(cacheKey);
+      cache.delete(cacheKey);
+      cache.set(cacheKey, hit);
+      setError("");
+      setResult({ ...hit, cached: true, latency_seconds: 0 });
+      return;
+    }
+
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+
     setLoading(true);
     setError("");
     setResult(null);
@@ -123,15 +214,33 @@ function App() {
       const response = await fetch(`${API_BASE}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, text: input, style, alternatives: 6 }),
+        body: JSON.stringify({
+          mode,
+          text: trimmed,
+          style,
+          alternatives: 6,
+          temperature: roundedTemp,
+          max_tokens: maxTokens,
+        }),
+        signal: controller.signal,
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "The writing engine could not respond.");
+      setApiStatus("ready");
+      if (cache.has(cacheKey)) cache.delete(cacheKey);
+      cache.set(cacheKey, data);
+      while (cache.size > GENERATE_CACHE_MAX) {
+        cache.delete(cache.keys().next().value);
+      }
       setResult(data);
     } catch (requestError) {
+      if (requestError && requestError.name === "AbortError") return;
       setError(requestError.message || "Could not reach the writing engine.");
     } finally {
-      setLoading(false);
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -165,12 +274,82 @@ function App() {
           })}
         </nav>
 
+        <div className="sidebar-rule sidebar-params-rule" />
+        <div className="params-header">
+          <span className="nav-label params-title"><SlidersHorizontal size={12} /> Parameters</span>
+          {isCustomParams && (
+            <button type="button" className="params-reset" onClick={resetParameters} title="Reset to mode defaults">
+              <RotateCcw size={11} /> Reset
+            </button>
+          )}
+        </div>
+
+        <div className="params-panel">
+          <div className="param-control">
+            <div className="param-label-row">
+              <label htmlFor="param-temperature">Temperature</label>
+              <span className="param-value">{activeTemp.toFixed(2)}</span>
+            </div>
+            <input
+              id="param-temperature"
+              type="range"
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={activeTemp}
+              style={{ "--range-pct": `${tempPercent}%` }}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                if (isGrammarMode) setGrammarTemperature(next);
+                else setTemperature(next);
+              }}
+            />
+            <div className="param-scale">
+              <span>0.0</span>
+              <span className="param-tag">{tempLabel(activeTemp)}</span>
+              <span>1.5</span>
+            </div>
+          </div>
+
+          <div className="param-control">
+            <div className="param-label-row">
+              <label htmlFor="param-max-tokens">Max tokens</label>
+              <span className="param-value">{activeMaxTokens}</span>
+            </div>
+            <input
+              id="param-max-tokens"
+              type="range"
+              min={128}
+              max={2048}
+              step={64}
+              value={activeMaxTokens}
+              style={{ "--range-pct": `${tokensPercent}%` }}
+              onChange={(event) => {
+                const next = Number(event.target.value);
+                if (isGrammarMode) setGrammarMaxTokens(next);
+                else setMaxTokens(next);
+              }}
+            />
+            <div className="param-scale">
+              <span>128</span>
+              <span className="param-tag">
+                {isGrammarMode && activeMaxTokens === DEFAULT_GRAMMAR_MAX_TOKENS ? "Auto-tight" : "Limit"}
+              </span>
+              <span>2,048</span>
+            </div>
+          </div>
+        </div>
+
         <div className="sidebar-spacer" />
         <div className="sidebar-note">
           <div className="note-icon"><Gauge size={15} /></div>
           <div><strong>Precision over ornament.</strong><p>Every suggestion considers register, rhythm, and context.</p></div>
         </div>
-        <div className="sidebar-footer"><span className="status-dot" /> API engine ready <span className="footer-version">v1.0</span></div>
+        <div className="sidebar-footer">
+          <span className={`status-dot ${apiStatus === "waking" ? "dot-waking" : apiStatus === "offline" ? "dot-offline" : ""}`} />
+          {apiStatus === "waking" ? "Waking API…" : apiStatus === "offline" ? "API offline" : "API engine ready"}
+          <span className="footer-version">v1.1</span>
+        </div>
       </aside>
 
       <main className="main-area">
@@ -218,7 +397,13 @@ function App() {
           </section>
 
           {mode === "grammar" ? (
-            <GrammarStudio level={grammarLevel} apiBase={API_BASE} onHandoff={handoffToMode} />
+            <GrammarStudio
+              level={grammarLevel}
+              temperature={grammarTemperature}
+              maxTokens={grammarMaxTokens}
+              apiBase={API_BASE}
+              onHandoff={handoffToMode}
+            />
           ) : (
             <>
               <section className="workspace-grid">
@@ -229,7 +414,7 @@ function App() {
                 </div>
 
                 <div className={`result-card panel-card ${result ? "has-result" : ""}`}>
-                  <div className="panel-topline"><div><span className="panel-kicker">02 / The refinement</span><span className="panel-hint">{result ? `${result.latency_seconds}s response` : "Your result will appear here"}</span></div>{result && <button className="copy-button" onClick={copyResult}>{copied ? <Check size={14} /> : <Clipboard size={14} />}{copied ? "Copied" : "Copy"}</button>}</div>
+                  <div className="panel-topline"><div><span className="panel-kicker">02 / The refinement</span><span className="panel-hint">{result ? (result.cached ? "cached · 0ms" : `${result.latency_seconds}s response`) : "Your result will appear here"}</span></div>{result && <button className="copy-button" onClick={copyResult}>{copied ? <Check size={14} /> : <Clipboard size={14} />}{copied ? "Copied" : "Copy"}</button>}</div>
                   {!result && !loading && <div className="empty-state"><div className="empty-orbit"><WandSparkles size={22} /></div><div><strong>Ready when you are.</strong><p>Give your words a little room to become more exact, natural, and alive.</p></div></div>}
                   {loading && <div className="loading-state"><RefreshCw className="spin" size={21} /><strong>Finding the right turn of phrase…</strong><span>Considering meaning, cadence, and register</span></div>}
                   {result && <div className="result-body"><div className="result-title-row"><span className="result-label">{resultTitle}</span><span className="result-style">{style}</span></div>{mode === "synonyms" ? <div className="synonym-list">{result.synonyms?.map((item) => <article className="synonym-item" key={item.term}><div className="synonym-heading"><h3>{item.term}</h3><span>context</span></div><p>{item.nuance}</p><blockquote>{item.example}</blockquote></article>)}{result.notes && <div className="context-note"><span>Context matters</span><p>{result.notes}</p></div>}</div> : <><div className="main-result">{result.main_text}</div>{result.notes && <div className="notes-block"><span>Why it works</span><p>{result.notes}</p></div>}</>}</div>}

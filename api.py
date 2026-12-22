@@ -13,6 +13,7 @@ import re
 import threading
 import time
 from collections import OrderedDict, defaultdict
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
@@ -28,6 +29,8 @@ class GenerateRequest(BaseModel):
     text: str = Field(min_length=1, max_length=6000)
     style: str = Field(default=prompts.DEFAULT_STYLE, max_length=40)
     alternatives: int = Field(default=6, ge=3, le=8)
+    temperature: float = Field(default=0.7, ge=0.0, le=1.5)
+    max_tokens: int = Field(default=768, ge=128, le=2048)
 
 
 class SynonymResponse(BaseModel):
@@ -44,6 +47,7 @@ class GenerateResponse(BaseModel):
     provider: str
     model: str
     latency_seconds: float
+    cached: bool = False
 
 
 GRAMMAR_MAX_CHARS = 2000
@@ -52,6 +56,8 @@ GRAMMAR_MAX_CHARS = 2000
 class GrammarRequest(BaseModel):
     text: str = Field(min_length=1, max_length=GRAMMAR_MAX_CHARS)
     level: Literal["minimal", "smooth", "polite"] = "minimal"
+    temperature: float = Field(default=0.0, ge=0.0, le=1.5)
+    max_tokens: int | None = Field(default=None, ge=128, le=2048)
 
 
 class GrammarChangeResponse(BaseModel):
@@ -73,11 +79,30 @@ class GrammarResponse(BaseModel):
     cached: bool = False
 
 
+def _warm_provider_background() -> None:
+    """Best-effort non-blocking TLS keep-alive warmup for both API clients."""
+    try:
+        provider = get_config_val("LLM_PROVIDER", "groq").lower().strip()
+        if provider == "demo":
+            return
+        _client().warm_connection()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    thread = threading.Thread(target=_warm_provider_background, daemon=True)
+    thread.start()
+    yield
+
+
 app = FastAPI(
     title="C2 Writing Assistant API",
     version="1.0.0",
     docs_url="/docs" if os.getenv("ENABLE_API_DOCS", "false").lower() == "true" else None,
     redoc_url=None,
+    lifespan=_lifespan,
 )
 
 
@@ -93,13 +118,14 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
     expose_headers=["Retry-After"],
+    max_age=86400,
 )
 
 
-def _client() -> LLMClient:
-    provider = get_config_val("LLM_PROVIDER", "groq")
-    model = get_config_val("LLM_MODEL", "qwen/qwen3.8-27b")
-    return LLMClient(provider=provider, model=model, timeout=45.0)
+def _client(provider: str | None = None, model: str | None = None) -> LLMClient:
+    resolved_provider = provider or get_config_val("LLM_PROVIDER", "groq")
+    resolved_model = model or get_config_val("LLM_MODEL", "qwen/qwen3.8-27b")
+    return LLMClient(provider=resolved_provider, model=resolved_model, timeout=35.0, max_retries=1)
 
 
 def _grammar_model() -> str:
@@ -167,11 +193,16 @@ def check_rate_limit(
                 bucket_map.pop(stale_ip, None)
 
 
-# Short-TTL bounded in-memory LRU cache for grammar responses (no disk persistence or logging)
+# Short-TTL bounded in-memory LRU caches (no disk persistence or logging)
 _GRAMMAR_CACHE_MAX = 256
 _GRAMMAR_CACHE_TTL = 120.0
 _grammar_cache_lock = threading.Lock()
-_grammar_cache: OrderedDict[tuple[str, str, str, str], tuple[float, GrammarResponse]] = OrderedDict()
+_grammar_cache: OrderedDict[tuple[object, ...], tuple[float, GrammarResponse]] = OrderedDict()
+
+_GENERATE_CACHE_MAX = 128
+_GENERATE_CACHE_TTL = 120.0
+_generate_cache_lock = threading.Lock()
+_generate_cache: OrderedDict[tuple[object, ...], tuple[float, GenerateResponse]] = OrderedDict()
 
 _NON_PROSE_STRIP_RE = re.compile(r"(https?://\S+|www\.\S+|`[^`]*`|@[\w.-]+|#[\w-]+)")
 _UNICODE_LETTER_RE = re.compile(r"[^\W\d_]", re.UNICODE)
@@ -183,7 +214,7 @@ def _is_non_prose_input(text: str) -> bool:
     return _UNICODE_LETTER_RE.search(stripped) is None
 
 
-def _cache_get(key: tuple[str, str, str, str]) -> GrammarResponse | None:
+def _cache_get(key: tuple[object, ...]) -> GrammarResponse | None:
     now = time.monotonic()
     with _grammar_cache_lock:
         entry = _grammar_cache.get(key)
@@ -197,13 +228,36 @@ def _cache_get(key: tuple[str, str, str, str]) -> GrammarResponse | None:
         return response
 
 
-def _cache_set(key: tuple[str, str, str, str], response: GrammarResponse) -> None:
+def _cache_set(key: tuple[object, ...], response: GrammarResponse) -> None:
     now = time.monotonic()
     with _grammar_cache_lock:
         _grammar_cache[key] = (now + _GRAMMAR_CACHE_TTL, response)
         _grammar_cache.move_to_end(key)
         while len(_grammar_cache) > _GRAMMAR_CACHE_MAX:
             _grammar_cache.popitem(last=False)
+
+
+def _generate_cache_get(key: tuple[object, ...]) -> GenerateResponse | None:
+    now = time.monotonic()
+    with _generate_cache_lock:
+        entry = _generate_cache.get(key)
+        if entry is None:
+            return None
+        expires_at, response = entry
+        if now >= expires_at:
+            _generate_cache.pop(key, None)
+            return None
+        _generate_cache.move_to_end(key)
+        return response
+
+
+def _generate_cache_set(key: tuple[object, ...], response: GenerateResponse) -> None:
+    now = time.monotonic()
+    with _generate_cache_lock:
+        _generate_cache[key] = (now + _GENERATE_CACHE_TTL, response)
+        _generate_cache.move_to_end(key)
+        while len(_generate_cache) > _GENERATE_CACHE_MAX:
+            _generate_cache.popitem(last=False)
 
 
 @app.get("/health")
@@ -254,7 +308,13 @@ def check_grammar(request: GrammarRequest, http_request: Request) -> GrammarResp
             cached=False,
         )
 
-    cache_key = (provider, model, request.level, text)
+    temperature = round(float(request.temperature), 2)
+    effective_max_tokens = (
+        int(request.max_tokens)
+        if request.max_tokens is not None
+        else min(512, max(128, int(len(text) * 0.6) + 128))
+    )
+    cache_key = (provider, model, request.level, temperature, request.max_tokens, text)
     cached_response = _cache_get(cache_key)
     if cached_response is not None:
         return cached_response.model_copy(
@@ -265,13 +325,12 @@ def check_grammar(request: GrammarRequest, http_request: Request) -> GrammarResp
         )
 
     messages = prompts.build_grammar_prompt(text, level=request.level)
-    max_tokens = min(512, max(128, int(len(text) * 0.6) + 128))
     client = _grammar_client(provider=provider, model=model)
     try:
         result = client.generate(
             messages=messages,
-            temperature=0.0,
-            max_tokens=max_tokens,
+            temperature=temperature,
+            max_tokens=effective_max_tokens,
             response_format={"type": "json_object"},
             demo_hint="grammar",
         )
@@ -308,11 +367,27 @@ def check_grammar(request: GrammarRequest, http_request: Request) -> GrammarResp
 def generate(request: GenerateRequest, http_request: Request) -> GenerateResponse:
     check_rate_limit(http_request)
 
+    start_time = time.perf_counter()
     text = request.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="Please enter some text first.")
 
     style = request.style if request.style in prompts.AVAILABLE_STYLES else prompts.DEFAULT_STYLE
+    temperature = round(float(request.temperature), 2)
+    max_tokens = int(request.max_tokens)
+    provider = get_config_val("LLM_PROVIDER", "groq").lower().strip()
+    model = get_config_val("LLM_MODEL", "qwen/qwen3.8-27b")
+
+    cache_key = (provider, model, request.mode, style, request.alternatives, temperature, max_tokens, text)
+    cached_response = _generate_cache_get(cache_key)
+    if cached_response is not None:
+        return cached_response.model_copy(
+            update={
+                "cached": True,
+                "latency_seconds": round(time.perf_counter() - start_time, 4),
+            }
+        )
+
     if request.mode == "enhance":
         messages = prompts.build_enhance_prompt(text, style=style)
     elif request.mode == "synonyms":
@@ -320,9 +395,9 @@ def generate(request: GenerateRequest, http_request: Request) -> GenerateRespons
     else:
         messages = prompts.build_polish_prompt(text, style=style)
 
-    client = _client()
+    client = _client(provider=provider, model=model)
     try:
-        result = client.generate(messages=messages, max_tokens=768, temperature=0.7)
+        result = client.generate(messages=messages, max_tokens=max_tokens, temperature=temperature)
     except LLMClientError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -330,21 +405,26 @@ def generate(request: GenerateRequest, http_request: Request) -> GenerateRespons
 
     if request.mode == "synonyms":
         parsed = prompts.parse_synonyms_response(result.text)
-        return GenerateResponse(
+        response = GenerateResponse(
             mode=request.mode,
             synonyms=[SynonymResponse(term=item.term, nuance=item.nuance, example=item.example) for item in parsed.items],
             notes=parsed.note,
             provider=result.provider,
             model=result.model,
             latency_seconds=round(result.latency_seconds, 3),
+            cached=False,
+        )
+    else:
+        parsed = prompts.parse_enhance_or_polish_response(result.text, mode=request.mode)
+        response = GenerateResponse(
+            mode=request.mode,
+            main_text=parsed.main_text,
+            notes=parsed.notes,
+            provider=result.provider,
+            model=result.model,
+            latency_seconds=round(result.latency_seconds, 3),
+            cached=False,
         )
 
-    parsed = prompts.parse_enhance_or_polish_response(result.text, mode=request.mode)
-    return GenerateResponse(
-        mode=request.mode,
-        main_text=parsed.main_text,
-        notes=parsed.notes,
-        provider=result.provider,
-        model=result.model,
-        latency_seconds=round(result.latency_seconds, 3),
-    )
+    _generate_cache_set(cache_key, response)
+    return response

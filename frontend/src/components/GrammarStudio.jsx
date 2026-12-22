@@ -19,7 +19,7 @@ import {
 } from "../utils/textDiff";
 
 const MAX_CHARS = 2000;
-const DEBOUNCE_MS = 500;
+const DEBOUNCE_MS = 350;
 const MIN_AUTO_CHECK_CHARS = 3;
 const CLIENT_CACHE_MAX = 50;
 
@@ -74,7 +74,7 @@ function formatLatency(result) {
   return `${ms}ms`;
 }
 
-function GrammarStudio({ level, apiBase, onHandoff }) {
+function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHandoff }) {
   const [text, setText] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -97,11 +97,14 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
   const isComposingRef = useRef(false);
   const copyTimerRef = useRef(null);
   const prevLevelRef = useRef(level);
+  const prevParamsKeyRef = useRef(`${temperature.toFixed(2)}::${maxTokens}`);
   const issueCardRefs = useRef(new Map());
   const textareaRef = useRef(null);
 
   const isCoolingDown = cooldownUntil !== null && cooldownRemaining > 0;
   const trimmedText = text.trim();
+  const paramsKey = `${temperature.toFixed(2)}::${maxTokens}`;
+  const customMaxTokens = maxTokens === 512 ? null : maxTokens;
 
   const clearScheduledAndInflight = useCallback(() => {
     if (debounceRef.current !== null) {
@@ -157,7 +160,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
         return;
       }
 
-      const cacheKey = `${targetLevel}::${normalized}`;
+      const cacheKey = `${targetLevel}::${paramsKey}::${normalized}`;
       if (!force && cacheKey === lastCheckedKeyRef.current) {
         return;
       }
@@ -190,10 +193,18 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
       setError("");
 
       try {
+        const payload = {
+          text: normalized,
+          level: targetLevel,
+          temperature: Number(temperature.toFixed(2)),
+        };
+        if (customMaxTokens !== null) {
+          payload.max_tokens = customMaxTokens;
+        }
         const response = await fetch(`${apiBase}/api/grammar`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: normalized, level: targetLevel }),
+          body: JSON.stringify(payload),
           signal: controller.signal,
         });
 
@@ -236,7 +247,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
         }
       }
     },
-    [apiBase, clearScheduledAndInflight, cooldownUntil, readCache, writeCache]
+    [apiBase, clearScheduledAndInflight, cooldownUntil, customMaxTokens, paramsKey, readCache, temperature, writeCache]
   );
 
   // Cooldown countdown ticker
@@ -259,13 +270,25 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
     return () => window.clearInterval(timer);
   }, [cooldownUntil]);
 
-  // Debounced auto-check on text changes
+  // Debounced auto-check on text, level, or parameter changes
   useEffect(() => {
-    if (prevLevelRef.current !== level) {
+    const levelChanged = prevLevelRef.current !== level;
+    const paramsChanged = prevParamsKeyRef.current !== paramsKey;
+    if (levelChanged || paramsChanged) {
       prevLevelRef.current = level;
+      prevParamsKeyRef.current = paramsKey;
       suppressAutoCheckRef.current = false;
       if (autoCheck && trimmedText.length >= MIN_AUTO_CHECK_CHARS && !isComposingRef.current && !isCoolingDown) {
-        runCheck(text, level);
+        if (levelChanged) {
+          runCheck(text, level);
+        } else {
+          // Debounce slider drags smoothly so we don't fire on every pixel step
+          clearScheduledAndInflight();
+          debounceRef.current = window.setTimeout(() => {
+            debounceRef.current = null;
+            runCheck(text, level);
+          }, 250);
+        }
       }
       return undefined;
     }
@@ -297,7 +320,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
       return undefined;
     }
 
-    const cacheKey = `${level}::${trimmedText}`;
+    const cacheKey = `${level}::${paramsKey}::${trimmedText}`;
     if (cacheKey === lastCheckedKeyRef.current || cacheKey === inFlightKeyRef.current) {
       return undefined;
     }
@@ -315,7 +338,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
         debounceRef.current = null;
       }
     };
-  }, [text, level, autoCheck, isCoolingDown, trimmedText, clearScheduledAndInflight, runCheck]);
+  }, [text, level, paramsKey, autoCheck, isCoolingDown, trimmedText, clearScheduledAndInflight, runCheck]);
 
   // Abort everything on unmount / mode switch
   useEffect(() => {
@@ -417,7 +440,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
       clearScheduledAndInflight();
       suppressAutoCheckRef.current = true;
       const nextTrimmed = nextText.trim();
-      lastCheckedKeyRef.current = `${level}::${nextTrimmed}`;
+      lastCheckedKeyRef.current = `${level}::${paramsKey}::${nextTrimmed}`;
 
       const remainingChanges = result.changes.filter((_, idx) => idx !== item.index);
       const nextResult = {
@@ -435,7 +458,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
       setSelectedKey(null);
       setError("");
     },
-    [result, text, level, clearScheduledAndInflight]
+    [result, text, level, paramsKey, clearScheduledAndInflight]
   );
 
   const handleAcceptAll = useCallback(() => {
@@ -445,7 +468,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
 
     clearScheduledAndInflight();
     suppressAutoCheckRef.current = true;
-    lastCheckedKeyRef.current = `${level}::${nextTrimmed}`;
+    lastCheckedKeyRef.current = `${level}::${paramsKey}::${nextTrimmed}`;
 
     setText(nextText);
     setResult({
@@ -459,7 +482,7 @@ function GrammarStudio({ level, apiBase, onHandoff }) {
     setSelectedKey(null);
     setError("");
     return nextText;
-  }, [result, text, level, computeAcceptedText, clearScheduledAndInflight]);
+  }, [result, text, level, paramsKey, computeAcceptedText, clearScheduledAndInflight]);
 
   const handleFixAndCopy = useCallback(async () => {
     let payload = text;
