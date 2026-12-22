@@ -14,7 +14,10 @@ Zero local GPU requirements. Loads credentials securely from .env.
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -43,14 +46,21 @@ def get_config_val(key: str, default: str = "") -> str:
     try:
         import streamlit as st
         if hasattr(st, "secrets"):
-            if key in st.secrets:
-                return str(st.secrets[key]).strip()
-            if key.lower() in st.secrets:
-                return str(st.secrets[key.lower()]).strip()
-            if key == "LLM_API_KEY":
-                for alt in ["GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "groq_api_key", "openai_api_key"]:
-                    if alt in st.secrets:
-                        return str(st.secrets[alt]).strip()
+            # Snapshot explicit env vars because st.secrets mutates os.environ on parse.
+            prev_env = dict(os.environ)
+            try:
+                if key in st.secrets:
+                    return str(st.secrets[key]).strip()
+                if key.lower() in st.secrets:
+                    return str(st.secrets[key.lower()]).strip()
+                if key == "LLM_API_KEY":
+                    for alt in ["GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "groq_api_key", "openai_api_key"]:
+                        if alt in st.secrets:
+                            return str(st.secrets[alt]).strip()
+            finally:
+                for env_k, env_v in prev_env.items():
+                    if os.environ.get(env_k) != env_v:
+                        os.environ[env_k] = env_v
     except Exception:
         pass
 
@@ -143,7 +153,113 @@ DEMO_RESPONSES = {
         "- Replaced 'studying it' with 'engaging with it' to heighten intellectual depth.\n"
         "- Maintained the original conversational honesty while elevating cadence and flow."
     ),
+    "grammar": json.dumps(
+        {
+            "corrected": "I didn't receive the file yet, can you send it again?",
+            "changes": [
+                {
+                    "original": "i didnt",
+                    "replacement": "I didn't",
+                    "category": "grammar",
+                    "reason": "Capitalize pronoun and add apostrophe",
+                },
+                {
+                    "original": "recieve",
+                    "replacement": "receive",
+                    "category": "spelling",
+                    "reason": "Fix spelling of receive",
+                },
+                {
+                    "original": "u",
+                    "replacement": "you",
+                    "category": "clarity",
+                    "reason": "Spell out pronoun for clarity",
+                },
+            ],
+        }
+    ),
 }
+
+_DEMO_GRAMMAR_FIXES: List[Tuple[str, str, str, str]] = [
+    (r"\bi\s+didnt\b", "I didn't", "grammar", "Capitalize pronoun and add apostrophe"),
+    (r"\bdidnt\b", "didn't", "punctuation", "Add apostrophe to contraction"),
+    (r"\bdont\b", "don't", "punctuation", "Add apostrophe to contraction"),
+    (r"\bcant\b", "can't", "punctuation", "Add apostrophe to contraction"),
+    (r"\bwont\b", "won't", "punctuation", "Add apostrophe to contraction"),
+    (r"\bim\b", "I'm", "punctuation", "Capitalize and add apostrophe"),
+    (r"\brecieve\b", "receive", "spelling", "Fix spelling of receive"),
+    (r"\bteh\b", "the", "spelling", "Fix transposed letters"),
+    (r"\bseperate\b", "separate", "spelling", "Fix spelling of separate"),
+    (r"\bdefinatly\b", "definitely", "spelling", "Fix spelling of definitely"),
+    (r"\boccured\b", "occurred", "spelling", "Double the r in occurred"),
+    (r"\bShe don't\b", "She doesn't", "grammar", "Match singular subject with doesn't"),
+    (r"\bshe don't\b", "she doesn't", "grammar", "Match singular subject with doesn't"),
+    (r"\bwhere is the meeting room at\b", "where the meeting room is", "phrasing", "Use natural indirect question order"),
+    (r"\bu\b", "you", "clarity", "Spell out pronoun for clarity"),
+]
+
+_CLIENT_CACHE: Dict[Tuple[str, str, Optional[str], float, int], Any] = {}
+_CLIENT_CACHE_LOCK = threading.Lock()
+
+
+def _is_grammar_prompt(messages: List[Dict[str, str]], demo_hint: Optional[str]) -> bool:
+    if demo_hint == "grammar":
+        return True
+    combined = " ".join(m.get("content", "") for m in messages[:2]).lower()
+    return '"corrected"' in combined and '"changes"' in combined and "grammar" in combined
+
+
+def _extract_grammar_input(messages: List[Dict[str, str]]) -> Optional[str]:
+    if not messages:
+        return None
+    content = messages[-1].get("content", "")
+    marker = "Text:\n"
+    idx = content.find(marker)
+    if idx == -1:
+        return None
+    return content[idx + len(marker) :].strip()
+
+
+def _build_demo_grammar_response(messages: List[Dict[str, str]]) -> str:
+    raw_input = _extract_grammar_input(messages)
+    if raw_input is None:
+        return DEMO_RESPONSES["grammar"]
+
+    corrected = raw_input
+    changes: List[Dict[str, str]] = []
+    for pattern, replacement, category, reason in _DEMO_GRAMMAR_FIXES:
+        match = re.search(pattern, corrected)
+        if match and match.group(0) != replacement:
+            orig = match.group(0)
+            corrected = corrected[: match.start()] + replacement + corrected[match.end() :]
+            changes.append(
+                {
+                    "original": orig,
+                    "replacement": replacement,
+                    "category": category,
+                    "reason": reason,
+                }
+            )
+    return json.dumps({"corrected": corrected, "changes": changes})
+
+
+def _is_unsupported_response_format_error(exc: Exception) -> bool:
+    status = getattr(exc, "status_code", None)
+    msg = str(exc).lower()
+    err_type = type(exc).__name__.lower()
+    is_bad_request = (
+        status in (400, 422)
+        or "badrequest" in err_type
+        or "400" in msg
+        or "invalid_request" in msg
+    )
+    mentions_format = (
+        "response_format" in msg
+        or "json_object" in msg
+        or "unsupported parameter" in msg
+        or "unrecognized request argument" in msg
+    )
+    return is_bad_request and mentions_format
 
 
 @dataclass
@@ -170,39 +286,56 @@ class LLMClient:
         model: Optional[str] = None,
         base_url: Optional[str] = None,
         timeout: float = 30.0,
+        max_retries: int = 2,
     ):
         self.provider = (provider or get_config_val("LLM_PROVIDER", "groq")).lower().strip()
         self.api_key = api_key or get_config_val("LLM_API_KEY", "").strip()
         self.model = model or get_config_val("LLM_MODEL", DEFAULT_MODELS.get(self.provider, "llama-3.3-70b-versatile")).strip()
         self.base_url = base_url or get_config_val("LLM_BASE_URL", DEFAULT_BASE_URLS.get(self.provider) or "")
-        self.timeout = timeout
+        self.timeout = float(timeout)
+        self.max_retries = int(max_retries)
 
         # Clean empty strings
         if self.base_url == "":
             self.base_url = None
 
     def _get_openai_compatible_client(self, api_key: str, base_url: Optional[str] = None):
-        """Instantiate OpenAI client configured with appropriate credentials and endpoint."""
-        try:
-            from openai import OpenAI
-        except ImportError as exc:
-            raise LLMClientError("The 'openai' library is required. Run 'pip install openai'.") from exc
+        """Return a cached OpenAI-compatible client for persistent HTTP keep-alive."""
+        cache_key = (self.provider if self.provider != "groq" else "openai_fallback", api_key, base_url, self.timeout, self.max_retries)
+        with _CLIENT_CACHE_LOCK:
+            cached = _CLIENT_CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+            try:
+                from openai import OpenAI
+            except ImportError as exc:
+                raise LLMClientError("The 'openai' library is required. Run 'pip install openai'.") from exc
 
-        return OpenAI(
-            api_key=api_key,
-            base_url=base_url,
-            timeout=self.timeout,
-            max_retries=2,
-        )
+            client = OpenAI(
+                api_key=api_key,
+                base_url=base_url,
+                timeout=self.timeout,
+                max_retries=self.max_retries,
+            )
+            _CLIENT_CACHE[cache_key] = client
+            return client
 
     def _get_groq_client(self, api_key: str):
-        """Instantiate official Groq client if available, else fallback to OpenAI-compatible base_url."""
-        try:
-            from groq import Groq
-            return Groq(api_key=api_key, timeout=self.timeout, max_retries=2)
-        except ImportError:
-            # Fallback to OpenAI SDK pointed at Groq endpoint
-            return self._get_openai_compatible_client(api_key=api_key, base_url="https://api.groq.com/openai/v1")
+        """Return a cached Groq client if installed, else fallback to OpenAI-compatible base_url."""
+        cache_key = ("groq", api_key, None, self.timeout, self.max_retries)
+        with _CLIENT_CACHE_LOCK:
+            cached = _CLIENT_CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+            try:
+                from groq import Groq
+                client = Groq(api_key=api_key, timeout=self.timeout, max_retries=self.max_retries)
+                _CLIENT_CACHE[cache_key] = client
+                return client
+            except ImportError:
+                pass
+        # Fallback to OpenAI SDK pointed at Groq endpoint
+        return self._get_openai_compatible_client(api_key=api_key, base_url="https://api.groq.com/openai/v1")
 
     def generate(
         self,
@@ -210,19 +343,25 @@ class LLMClient:
         temperature: float = 0.7,
         max_tokens: int = 768,
         top_p: float = 0.9,
+        response_format: Optional[Dict[str, Any]] = None,
+        demo_hint: Optional[str] = None,
     ) -> GenerationResult:
         """Execute chat completion request with latency measurement and error handling."""
         start_time = time.perf_counter()
 
         if self.provider == "demo":
-            time.sleep(0.3)  # Simulate instant sub-second latency
-            user_content = messages[-1].get("content", "").lower()
-            if "synonym" in user_content or "c2 alternatives" in user_content:
-                text = DEMO_RESPONSES["synonyms"]
-            elif "polish" in user_content or "authentic personal voice" in user_content:
-                text = DEMO_RESPONSES["polish"]
+            is_grammar = _is_grammar_prompt(messages, demo_hint)
+            time.sleep(0.18 if is_grammar else 0.3)  # Simulate instant sub-second latency
+            if is_grammar:
+                text = _build_demo_grammar_response(messages)
             else:
-                text = DEMO_RESPONSES["enhance"]
+                user_content = messages[-1].get("content", "").lower()
+                if "synonym" in user_content or "c2 alternatives" in user_content:
+                    text = DEMO_RESPONSES["synonyms"]
+                elif "polish" in user_content or "authentic personal voice" in user_content:
+                    text = DEMO_RESPONSES["polish"]
+                else:
+                    text = DEMO_RESPONSES["enhance"]
 
             return GenerationResult(
                 text=text,
@@ -241,22 +380,27 @@ class LLMClient:
         try:
             if self.provider == "groq":
                 client = self._get_groq_client(self.api_key)
-                response = client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    top_p=top_p,
-                )
             else:
                 client = self._get_openai_compatible_client(self.api_key, self.base_url)
-                response = client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    top_p=top_p,
-                )
+
+            create_kwargs: Dict[str, Any] = {
+                "model": self.model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "top_p": top_p,
+            }
+            if response_format is not None:
+                create_kwargs["response_format"] = response_format
+
+            try:
+                response = client.chat.completions.create(**create_kwargs)
+            except Exception as first_exc:
+                if response_format is not None and _is_unsupported_response_format_error(first_exc):
+                    create_kwargs.pop("response_format", None)
+                    response = client.chat.completions.create(**create_kwargs)
+                else:
+                    raise
 
             latency = time.perf_counter() - start_time
             content = response.choices[0].message.content or ""

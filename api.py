@@ -7,9 +7,12 @@ needed by the web UI.
 
 from __future__ import annotations
 
+import math
 import os
+import re
+import threading
 import time
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
@@ -43,6 +46,33 @@ class GenerateResponse(BaseModel):
     latency_seconds: float
 
 
+GRAMMAR_MAX_CHARS = 2000
+
+
+class GrammarRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=GRAMMAR_MAX_CHARS)
+    level: Literal["minimal", "smooth", "polite"] = "minimal"
+
+
+class GrammarChangeResponse(BaseModel):
+    original: str
+    replacement: str
+    category: Literal["spelling", "grammar", "punctuation", "phrasing", "clarity"]
+    reason: str
+
+
+class GrammarResponse(BaseModel):
+    original: str
+    corrected: str
+    is_clean: bool
+    changes: list[GrammarChangeResponse] = Field(default_factory=list)
+    level: str
+    provider: str
+    model: str
+    latency_seconds: float
+    cached: bool = False
+
+
 app = FastAPI(
     title="C2 Writing Assistant API",
     version="1.0.0",
@@ -62,6 +92,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
+    expose_headers=["Retry-After"],
 )
 
 
@@ -71,19 +102,109 @@ def _client() -> LLMClient:
     return LLMClient(provider=provider, model=model, timeout=45.0)
 
 
-# Simple in-memory rate limiter (max 5 requests per minute per IP for public demo)
+def _grammar_model() -> str:
+    return os.getenv("GRAMMAR_LLM_MODEL", "").strip() or get_config_val("LLM_MODEL", "qwen/qwen3.8-27b")
+
+
+def _grammar_client(provider: str | None = None, model: str | None = None) -> LLMClient:
+    resolved_provider = provider or get_config_val("LLM_PROVIDER", "groq")
+    resolved_model = model or _grammar_model()
+    return LLMClient(provider=resolved_provider, model=resolved_model, timeout=12.0, max_retries=1)
+
+
+def _grammar_rate_limit_max() -> int:
+    raw = os.getenv("GRAMMAR_RATE_LIMIT_MAX", "").strip()
+    if not raw:
+        return 40
+    try:
+        parsed = int(raw)
+        return max(1, min(1000, parsed))
+    except ValueError:
+        return 40
+
+
+# Simple in-memory rate limiter with separate buckets per endpoint
 _RATE_LIMIT_WINDOW = 60
 _RATE_LIMIT_MAX = 5
-_ip_requests: dict[str, list[float]] = defaultdict(list)
+_rate_limit_lock = threading.Lock()
+_ip_requests: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
 
-def check_rate_limit(request: Request) -> None:
+
+def check_rate_limit(
+    request: Request,
+    bucket: str = "generate",
+    max_requests: int = _RATE_LIMIT_MAX,
+) -> None:
     ip = request.client.host if request.client else "unknown"
     now = time.time()
-    # clean up old requests
-    _ip_requests[ip] = [req_time for req_time in _ip_requests[ip] if now - req_time < _RATE_LIMIT_WINDOW]
-    if len(_ip_requests[ip]) >= _RATE_LIMIT_MAX:
-        raise HTTPException(status_code=429, detail="Rate limit exceeded. Please wait a moment before trying again.")
-    _ip_requests[ip].append(now)
+    with _rate_limit_lock:
+        bucket_map = _ip_requests[bucket]
+        recent = [req_time for req_time in bucket_map.get(ip, []) if now - req_time < _RATE_LIMIT_WINDOW]
+        if len(recent) >= max_requests:
+            bucket_map[ip] = recent
+            retry_after = max(1, int(math.ceil(_RATE_LIMIT_WINDOW - (now - recent[0]))))
+            detail = (
+                f"Too many grammar checks. Please pause for {retry_after}s and try again."
+                if bucket == "grammar"
+                else "Rate limit exceeded. Please wait a moment before trying again."
+            )
+            raise HTTPException(
+                status_code=429,
+                detail=detail,
+                headers={"Retry-After": str(retry_after)},
+            )
+        recent.append(now)
+        bucket_map[ip] = recent
+
+        # Opportunistically prune stale IP entries so memory stays bounded
+        if len(bucket_map) > 512:
+            stale_ips = [
+                candidate
+                for candidate, times in bucket_map.items()
+                if not times or (now - times[-1] >= _RATE_LIMIT_WINDOW)
+            ]
+            for stale_ip in stale_ips:
+                bucket_map.pop(stale_ip, None)
+
+
+# Short-TTL bounded in-memory LRU cache for grammar responses (no disk persistence or logging)
+_GRAMMAR_CACHE_MAX = 256
+_GRAMMAR_CACHE_TTL = 120.0
+_grammar_cache_lock = threading.Lock()
+_grammar_cache: OrderedDict[tuple[str, str, str, str], tuple[float, GrammarResponse]] = OrderedDict()
+
+_NON_PROSE_STRIP_RE = re.compile(r"(https?://\S+|www\.\S+|`[^`]*`|@[\w.-]+|#[\w-]+)")
+_UNICODE_LETTER_RE = re.compile(r"[^\W\d_]", re.UNICODE)
+
+
+def _is_non_prose_input(text: str) -> bool:
+    """Return True when input has no prose letters (only emojis, URLs, code, mentions, numbers, punctuation)."""
+    stripped = _NON_PROSE_STRIP_RE.sub("", text)
+    return _UNICODE_LETTER_RE.search(stripped) is None
+
+
+def _cache_get(key: tuple[str, str, str, str]) -> GrammarResponse | None:
+    now = time.monotonic()
+    with _grammar_cache_lock:
+        entry = _grammar_cache.get(key)
+        if entry is None:
+            return None
+        expires_at, response = entry
+        if now >= expires_at:
+            _grammar_cache.pop(key, None)
+            return None
+        _grammar_cache.move_to_end(key)
+        return response
+
+
+def _cache_set(key: tuple[str, str, str, str], response: GrammarResponse) -> None:
+    now = time.monotonic()
+    with _grammar_cache_lock:
+        _grammar_cache[key] = (now + _GRAMMAR_CACHE_TTL, response)
+        _grammar_cache.move_to_end(key)
+        while len(_grammar_cache) > _GRAMMAR_CACHE_MAX:
+            _grammar_cache.popitem(last=False)
+
 
 @app.get("/health")
 def health() -> dict[str, str]:
@@ -97,7 +218,90 @@ def config() -> dict[str, object]:
         "default_style": prompts.DEFAULT_STYLE,
         "provider": get_config_val("LLM_PROVIDER", "groq"),
         "configured": bool(get_config_val("LLM_API_KEY", "")),
+        "grammar_levels": prompts.GRAMMAR_LEVELS,
+        "default_grammar_level": prompts.DEFAULT_GRAMMAR_LEVEL,
+        "grammar_max_chars": GRAMMAR_MAX_CHARS,
     }
+
+
+@app.post("/api/grammar", response_model=GrammarResponse)
+def check_grammar(request: GrammarRequest, http_request: Request) -> GrammarResponse:
+    check_rate_limit(
+        http_request,
+        bucket="grammar",
+        max_requests=_grammar_rate_limit_max(),
+    )
+
+    start_time = time.perf_counter()
+    text = request.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Please enter some text first.")
+
+    provider = get_config_val("LLM_PROVIDER", "groq").lower().strip()
+    model = _grammar_model()
+
+    # Fast-path guard for emoji/URL/number/punctuation/code-only input
+    if _is_non_prose_input(text):
+        return GrammarResponse(
+            original=text,
+            corrected=text,
+            is_clean=True,
+            changes=[],
+            level=request.level,
+            provider=provider,
+            model="c2-demo-engine" if provider == "demo" else model,
+            latency_seconds=round(time.perf_counter() - start_time, 4),
+            cached=False,
+        )
+
+    cache_key = (provider, model, request.level, text)
+    cached_response = _cache_get(cache_key)
+    if cached_response is not None:
+        return cached_response.model_copy(
+            update={
+                "cached": True,
+                "latency_seconds": round(time.perf_counter() - start_time, 4),
+            }
+        )
+
+    messages = prompts.build_grammar_prompt(text, level=request.level)
+    max_tokens = min(512, max(128, int(len(text) * 0.6) + 128))
+    client = _grammar_client(provider=provider, model=model)
+    try:
+        result = client.generate(
+            messages=messages,
+            temperature=0.0,
+            max_tokens=max_tokens,
+            response_format={"type": "json_object"},
+            demo_hint="grammar",
+        )
+    except LLMClientError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail="The grammar engine is temporarily unavailable.") from exc
+
+    parsed = prompts.parse_grammar_response(result.text, text)
+    response = GrammarResponse(
+        original=text,
+        corrected=parsed.corrected,
+        is_clean=parsed.is_clean,
+        changes=[
+            GrammarChangeResponse(
+                original=change.original,
+                replacement=change.replacement,
+                category=change.category,
+                reason=change.reason,
+            )
+            for change in parsed.changes
+        ],
+        level=request.level,
+        provider=result.provider,
+        model=result.model,
+        latency_seconds=round(result.latency_seconds, 3),
+        cached=False,
+    )
+    _cache_set(cache_key, response)
+    return response
 
 
 @app.post("/api/generate", response_model=GenerateResponse)

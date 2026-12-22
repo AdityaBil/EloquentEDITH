@@ -10,7 +10,11 @@ Zero local GPU or heavy ML dependencies required.
 
 from __future__ import annotations
 
+import difflib
+import html
 import os
+import re
+from collections import OrderedDict
 import streamlit as st
 
 import llm_client
@@ -172,6 +176,90 @@ html, body, [class*="css"] {
     font-size: 0.8rem !important;
     padding: 0.25rem 0.5rem !important;
 }
+
+.grammar-preview {
+    background: rgba(15, 23, 42, 0.04);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 10px;
+    padding: 1rem 1.15rem;
+    font-size: 1.05rem;
+    line-height: 1.75;
+    margin: 0.75rem 0 1rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.g-span {
+    border-radius: 3px;
+    padding: 0.04rem 0.15rem;
+    text-decoration-line: underline;
+    text-decoration-style: wavy;
+    text-decoration-thickness: 1.6px;
+    text-underline-offset: 4px;
+}
+
+.g-spelling {
+    text-decoration-color: #e07a6b;
+    background: rgba(224, 122, 107, 0.14);
+}
+
+.g-grammar, .g-punctuation {
+    text-decoration-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.14);
+}
+
+.g-phrasing, .g-clarity {
+    text-decoration-color: #10b981;
+    background: rgba(16, 185, 129, 0.13);
+}
+
+.grammar-clean-banner {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.38);
+    color: #10b981;
+    border-radius: 999px;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.92rem;
+    font-weight: 700;
+    margin: 0.5rem 0 0.75rem;
+}
+
+.grammar-issue {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(128, 128, 128, 0.24);
+    border-left: 4px solid #f59e0b;
+    border-radius: 8px;
+    padding: 0.7rem 0.95rem;
+    margin-bottom: 0.45rem;
+}
+
+.grammar-issue-spelling { border-left-color: #e07a6b; }
+.grammar-issue-grammar, .grammar-issue-punctuation { border-left-color: #f59e0b; }
+.grammar-issue-phrasing, .grammar-issue-clarity { border-left-color: #10b981; }
+
+.g-pill {
+    display: inline-block;
+    border-radius: 4px;
+    padding: 0.1rem 0.42rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    margin-right: 0.5rem;
+}
+
+.g-pill-spelling { background: rgba(224, 122, 107, 0.18); color: #e07a6b; }
+.g-pill-grammar, .g-pill-punctuation { background: rgba(245, 158, 11, 0.18); color: #d97706; }
+.g-pill-phrasing, .g-pill-clarity { background: rgba(16, 185, 129, 0.18); color: #10b981; }
+
+.g-orig { text-decoration: line-through; color: #e07a6b; margin-right: 0.35rem; }
+.g-repl { font-weight: 700; color: #10b981; margin-left: 0.35rem; }
+.g-reason { font-size: 0.85rem; opacity: 0.78; margin-top: 0.25rem; }
+.g-diff-removed { background: rgba(224, 122, 107, 0.18); color: #e07a6b; text-decoration: line-through; border-radius: 3px; padding: 0 2px; }
+.g-diff-added { background: rgba(16, 185, 129, 0.18); color: #10b981; border-radius: 3px; padding: 0 2px; }
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
@@ -399,13 +487,365 @@ def execute_llm_request(messages: list) -> GenerationResult | None:
 
 
 # --------------------------------------------------------------------------- #
+# Quick Grammar Helpers (Streamlit UI)
+# --------------------------------------------------------------------------- #
+
+_GRAMMAR_MAX_CHARS = 2000
+_GRAMMAR_CACHE_MAX = 50
+_NON_PROSE_STRIP_RE = re.compile(r"(https?://\S+|www\.\S+|`[^`]*`|@[\w.-]+|#[\w-]+)")
+_UNICODE_LETTER_RE = re.compile(r"[^\W\d_]", re.UNICODE)
+_WORD_CHAR_RE = re.compile(r"[A-Za-z0-9_]")
+_GRAMMAR_LEVEL_LABELS = {
+    "minimal": "Minimal — errors only",
+    "smooth": "Smooth — natural flow",
+    "polite": "Polite — friendly tone",
+}
+
+
+def _is_non_prose_input(text: str) -> bool:
+    stripped = _NON_PROSE_STRIP_RE.sub("", text)
+    return _UNICODE_LETTER_RE.search(stripped) is None
+
+
+def _is_word_boundary(text: str, start: int, end: int) -> bool:
+    needs_left = start > 0 and bool(_WORD_CHAR_RE.match(text[start]))
+    needs_right = end < len(text) and bool(_WORD_CHAR_RE.match(text[end - 1]))
+    left_ok = not needs_left or not _WORD_CHAR_RE.match(text[start - 1])
+    right_ok = not needs_right or not _WORD_CHAR_RE.match(text[end])
+    return left_ok and right_ok
+
+
+def _overlaps_claimed(start: int, end: int, claimed: list[tuple[int, int]]) -> bool:
+    return any(start < c_end and end > c_start for c_start, c_end in claimed)
+
+
+def _find_occurrence(
+    text: str,
+    needle: str,
+    from_index: int,
+    claimed: list[tuple[int, int]],
+    require_boundary: bool,
+) -> int:
+    if not needle:
+        return -1
+    pos = max(0, from_index)
+    limit = len(text) - len(needle)
+    while pos <= limit:
+        idx = text.find(needle, pos)
+        if idx == -1:
+            return -1
+        end = idx + len(needle)
+        if not _overlaps_claimed(idx, end, claimed) and (
+            not require_boundary or _is_word_boundary(text, idx, end)
+        ):
+            return idx
+        pos = idx + 1
+    return -1
+
+
+def _locate_span(
+    text: str,
+    needle: str,
+    cursor: int,
+    claimed: list[tuple[int, int]],
+) -> int:
+    for start_pos, require_boundary in (
+        (cursor, True),
+        (0, True),
+        (cursor, False),
+        (0, False),
+    ):
+        found = _find_occurrence(text, needle, start_pos, claimed, require_boundary)
+        if found != -1:
+            return found
+    return -1
+
+
+def _grammar_change_key(change: prompts.GrammarChange, occurrence: int = 0) -> str:
+    return f"{occurrence}::{change.original}::{change.replacement}"
+
+
+def _tag_grammar_changes(changes: list[prompts.GrammarChange]) -> list[dict]:
+    counts: dict[str, int] = {}
+    tagged: list[dict] = []
+    for ch in changes:
+        pair = f"{ch.original}::{ch.replacement}"
+        occ = counts.get(pair, 0)
+        counts[pair] = occ + 1
+        tagged.append({"key": _grammar_change_key(ch, occ), "change": ch})
+    return tagged
+
+
+def _build_grammar_annotation(
+    original_text: str,
+    tagged_changes: list[dict],
+    ignored_keys: set[str],
+) -> tuple[str, list[dict]]:
+    """Build safe HTML-escaped inline annotations and ordered active issue list."""
+    claimed: list[tuple[int, int]] = []
+    active_spans: list[tuple[int, int, dict]] = []
+    active_items: list[dict] = []
+    cursor = 0
+
+    for idx, entry in enumerate(tagged_changes):
+        ch: prompts.GrammarChange = entry["change"]
+        key: str = entry["key"]
+        if not ch.original:
+            continue
+        start = _locate_span(original_text, ch.original, cursor, claimed)
+        if start != -1:
+            end = start + len(ch.original)
+            claimed.append((start, end))
+            if start >= cursor:
+                cursor = end
+            if key not in ignored_keys:
+                active_spans.append((start, end, entry))
+                active_items.append({"idx": idx, "key": key, "change": ch, "start": start, "end": end})
+        elif key not in ignored_keys:
+            active_items.append({"idx": idx, "key": key, "change": ch, "start": None, "end": None})
+
+    active_spans.sort(key=lambda item: item[0])
+    parts: list[str] = []
+    pos = 0
+    for start, end, entry in active_spans:
+        if start > pos:
+            parts.append(html.escape(original_text[pos:start]))
+        cat = entry["change"].category
+        if cat not in prompts.VALID_GRAMMAR_CATEGORIES:
+            cat = "grammar"
+        reason_attr = html.escape(entry["change"].reason or "Suggested fix", quote=True)
+        parts.append(
+            f'<span class="g-span g-{cat}" title="{reason_attr}">'
+            f"{html.escape(original_text[start:end])}</span>"
+        )
+        pos = end
+    if pos < len(original_text):
+        parts.append(html.escape(original_text[pos:]))
+    return "".join(parts), active_items
+
+
+def _apply_single_grammar_change(
+    text: str,
+    change: prompts.GrammarChange,
+    start_hint: int | None = None,
+    end_hint: int | None = None,
+) -> str:
+    if not change.original:
+        return text
+    if (
+        start_hint is not None
+        and end_hint is not None
+        and 0 <= start_hint <= end_hint <= len(text)
+        and text[start_hint:end_hint] == change.original
+    ):
+        return text[:start_hint] + change.replacement + text[end_hint:]
+    idx = _find_occurrence(text, change.original, 0, [], True)
+    if idx == -1:
+        idx = text.find(change.original)
+    if idx == -1:
+        return text
+    return text[:idx] + change.replacement + text[idx + len(change.original) :]
+
+
+def _render_fallback_diff_html(original_text: str, corrected_text: str) -> str:
+    a = re.findall(r"\S+|\s+", original_text)
+    b = re.findall(r"\S+|\s+", corrected_text)
+    matcher = difflib.SequenceMatcher(a=a, b=b)
+    parts: list[str] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            parts.append(html.escape("".join(a[i1:i2])))
+        elif tag == "delete":
+            parts.append(f'<span class="g-diff-removed">{html.escape("".join(a[i1:i2]))}</span>')
+        elif tag == "insert":
+            parts.append(f'<span class="g-diff-added">{html.escape("".join(b[j1:j2]))}</span>')
+        elif tag == "replace":
+            parts.append(f'<span class="g-diff-removed">{html.escape("".join(a[i1:i2]))}</span>')
+            parts.append(f'<span class="g-diff-added">{html.escape("".join(b[j1:j2]))}</span>')
+    return "".join(parts)
+
+
+def execute_grammar_request(text: str, level: str) -> dict | None:
+    """Run a fast, low-temperature JSON grammar check with ephemeral session caching."""
+    normalized = text.strip()
+    if not normalized:
+        return None
+
+    env_grammar_model = (
+        os.getenv("GRAMMAR_LLM_MODEL", "").strip()
+        if provider_key == env_provider
+        else ""
+    )
+    grammar_model = env_grammar_model or active_model
+
+    if _is_non_prose_input(normalized):
+        return {
+            "original": normalized,
+            "corrected": normalized,
+            "is_clean": True,
+            "tagged_changes": [],
+            "level": level,
+            "provider": provider_key,
+            "model": "c2-demo-engine" if provider_key == "demo" else grammar_model,
+            "latency_seconds": 0.0,
+            "cached": False,
+        }
+
+    cache: OrderedDict = st.session_state.setdefault("grammar_cache", OrderedDict())
+    cache_key = (provider_key, grammar_model, level, normalized)
+    if cache_key in cache:
+        cache.move_to_end(cache_key)
+        hit = dict(cache[cache_key])
+        hit["cached"] = True
+        hit["latency_seconds"] = 0.0
+        return hit
+
+    if not effective_api_key:
+        st.error("⚠️ **Missing API Key**: Please enter your API key in the sidebar or configure Secrets / `.env`.")
+        return None
+
+    client = LLMClient(
+        provider=provider_key,
+        api_key=effective_api_key,
+        model=grammar_model,
+        base_url=custom_base_url,
+        timeout=12.0,
+        max_retries=1,
+    )
+    messages = prompts.build_grammar_prompt(normalized, level=level)
+    tight_max_tokens = min(512, max(128, int(len(normalized) * 0.6) + 128))
+
+    try:
+        with st.spinner("Checking spelling & grammar…"):
+            res = client.generate(
+                messages=messages,
+                temperature=0.0,
+                max_tokens=tight_max_tokens,
+                response_format={"type": "json_object"},
+                demo_hint="grammar",
+            )
+    except MissingAPIKeyError as exc:
+        st.error(f"🔑 **Missing API Key**: {exc}")
+        return None
+    except AuthenticationError as exc:
+        st.error(f"🚫 **Authentication Error**: {exc}")
+        return None
+    except RateLimitError as exc:
+        st.warning(f"⏳ **Rate Limit Hit**: {exc}")
+        return None
+    except ModelNotFoundError as exc:
+        st.error(f"🔍 **Model Not Found**: {exc}")
+        return None
+    except NetworkTimeoutError as exc:
+        st.error(f"⏱️ **Timeout**: {exc}")
+        return None
+    except LLMClientError as exc:
+        st.error(f"❌ **API Failure**: {exc}")
+        return None
+    except Exception as exc:  # noqa: BLE001
+        st.error(f"Unexpected error occurred: {type(exc).__name__}: {exc}")
+        return None
+
+    parsed = prompts.parse_grammar_response(res.text, normalized)
+    payload = {
+        "original": normalized,
+        "corrected": parsed.corrected,
+        "is_clean": parsed.is_clean,
+        "tagged_changes": _tag_grammar_changes(parsed.changes),
+        "level": level,
+        "provider": res.provider,
+        "model": res.model,
+        "latency_seconds": res.latency_seconds,
+        "cached": False,
+    }
+    cache[cache_key] = payload
+    cache.move_to_end(cache_key)
+    while len(cache) > _GRAMMAR_CACHE_MAX:
+        cache.popitem(last=False)
+    return dict(payload)
+
+
+def _apply_one_grammar_callback(item_idx: int, start_hint: int | None, end_hint: int | None) -> None:
+    payload = st.session_state.get("grammar_result")
+    current_text = st.session_state.get("grammar_text_area", "")
+    if not payload:
+        return
+    tagged = payload.get("tagged_changes", [])
+    if not (0 <= item_idx < len(tagged)):
+        return
+    change = tagged[item_idx]["change"]
+    updated_text = _apply_single_grammar_change(current_text, change, start_hint, end_hint)
+    if updated_text == current_text:
+        return
+    remaining = [entry for idx, entry in enumerate(tagged) if idx != item_idx]
+    updated_trimmed = updated_text.strip()
+    next_payload = dict(payload)
+    next_payload["original"] = updated_trimmed
+    next_payload["tagged_changes"] = remaining
+    next_payload["is_clean"] = len(remaining) == 0
+    if not remaining:
+        next_payload["corrected"] = updated_trimmed
+    st.session_state["grammar_text_area"] = updated_text
+    st.session_state["grammar_result"] = next_payload
+
+
+def _accept_all_grammar_callback(target_text: str) -> None:
+    payload = st.session_state.get("grammar_result")
+    if not payload:
+        return
+    trimmed = target_text.strip()
+    next_payload = dict(payload)
+    next_payload["original"] = trimmed
+    next_payload["corrected"] = trimmed
+    next_payload["tagged_changes"] = []
+    next_payload["is_clean"] = True
+    st.session_state["grammar_text_area"] = target_text
+    st.session_state["grammar_result"] = next_payload
+    st.session_state["grammar_ignored_keys"] = set()
+
+
+def _ignore_grammar_callback(key: str) -> None:
+    ignored = set(st.session_state.get("grammar_ignored_keys", set()))
+    ignored.add(key)
+    st.session_state["grammar_ignored_keys"] = ignored
+
+
+def _restore_ignored_callback() -> None:
+    st.session_state["grammar_ignored_keys"] = set()
+
+
+def _clear_grammar_callback() -> None:
+    st.session_state["grammar_text_area"] = ""
+    st.session_state["grammar_result"] = None
+    st.session_state["grammar_ignored_keys"] = set()
+
+
+def _set_grammar_sample_callback(sample_text: str) -> None:
+    st.session_state["grammar_text_area"] = sample_text
+    st.session_state["grammar_ignored_keys"] = set()
+    st.session_state["grammar_pending_check"] = True
+
+
+def _handoff_grammar_callback(target_mode: str, handoff_text: str) -> None:
+    if target_mode == "enhance":
+        st.session_state["enhance_text_area"] = handoff_text
+        st.session_state["enhance_result"] = None
+        st.toast("Sent to Enhance Phrase tab.")
+    else:
+        st.session_state["polish_text_area"] = handoff_text
+        st.session_state["polish_result"] = None
+        st.toast("Sent to Polish Voice tab.")
+
+
+# --------------------------------------------------------------------------- #
 # Mode Tabs
 # --------------------------------------------------------------------------- #
 
-tab_enhance, tab_synonyms, tab_polish, tab_about = st.tabs([
+tab_enhance, tab_synonyms, tab_polish, tab_grammar, tab_about = st.tabs([
     "✨ Enhance Phrase",
     "📚 C2 Synonyms",
     "🖋️ Polish Voice",
+    "✅ Quick Grammar",
     "ℹ️ Architecture & Guide",
 ])
 
@@ -684,7 +1124,273 @@ with tab_polish:
 
 
 # =========================================================================== #
-# TAB 4: ARCHITECTURE & GUIDE
+# TAB 4: QUICK GRAMMAR (Conversational & Voice-Preserving)
+# =========================================================================== #
+
+with tab_grammar:
+    st.markdown("#### Catch typos, grammar slips, and punctuation without losing your casual voice")
+    st.caption("Built for Slack, DMs, email, and live chat — minimal fixes, never literary C2 bloat.")
+
+    col_g_level, col_g_chips = st.columns([1.05, 1.95])
+    with col_g_level:
+        grammar_level = st.selectbox(
+            "Fix Level",
+            options=prompts.GRAMMAR_LEVELS,
+            index=0,
+            format_func=lambda lvl: _GRAMMAR_LEVEL_LABELS.get(lvl, lvl.title()),
+            key="grammar_level_select",
+        )
+
+    with col_g_chips:
+        st.markdown(
+            "<div style='font-size: 0.8rem; font-weight: 600; opacity: 0.8; margin-bottom: 0.2rem;'>💡 Sample Messages:</div>",
+            unsafe_allow_html=True,
+        )
+        gc1, gc2, gc3 = st.columns(3)
+        gc1.button(
+            "Typo & casual",
+            key="gram_chip1",
+            use_container_width=True,
+            on_click=_set_grammar_sample_callback,
+            args=("i didnt recieve the file yet, can u send it again",),
+        )
+        gc2.button(
+            "Word order",
+            key="gram_chip2",
+            use_container_width=True,
+            on_click=_set_grammar_sample_callback,
+            args=("She don't know where is the meeting room at",),
+        )
+        gc3.button(
+            "Already clean",
+            key="gram_chip3",
+            use_container_width=True,
+            on_click=_set_grammar_sample_callback,
+            args=("Thanks for the help, I really appreciate it!",),
+        )
+
+    grammar_input = st.text_area(
+        "Paste or type a message:",
+        height=120,
+        max_chars=_GRAMMAR_MAX_CHARS,
+        placeholder="E.g., i didnt recieve the file yet, can u send it again",
+        key="grammar_text_area",
+    )
+
+    st.markdown(
+        f"<div style='font-size: 0.75rem; opacity: 0.65; margin-top: -0.5rem; margin-bottom: 0.7rem;'>"
+        f"Characters: {len(grammar_input):,} / {_GRAMMAR_MAX_CHARS:,}</div>",
+        unsafe_allow_html=True,
+    )
+
+    col_gb1, col_gb2, _ = st.columns([1.2, 1, 2])
+    with col_gb1:
+        check_grammar_clicked = st.button(
+            "✅ Check Grammar",
+            type="primary",
+            use_container_width=True,
+            key="btn_check_grammar",
+        )
+    with col_gb2:
+        st.button(
+            "🗑️ Clear",
+            use_container_width=True,
+            key="btn_grammar_clear",
+            on_click=_clear_grammar_callback,
+        )
+
+    pending_sample_check = st.session_state.pop("grammar_pending_check", False)
+    if check_grammar_clicked or pending_sample_check:
+        if not grammar_input.strip():
+            st.warning("Please enter a message to check.")
+        else:
+            st.session_state["grammar_ignored_keys"] = set()
+            g_res = execute_grammar_request(grammar_input, grammar_level)
+            if g_res is not None:
+                st.session_state["grammar_result"] = g_res
+
+    grammar_result = st.session_state.get("grammar_result")
+    if grammar_result:
+        st.markdown("---")
+        trimmed_current = grammar_input.strip()
+        is_stale = bool(trimmed_current) and grammar_result["original"] != trimmed_current
+        if is_stale:
+            st.caption("Message edited — click **Check Grammar** to refresh fixes.")
+
+        tagged_changes = grammar_result.get("tagged_changes", [])
+        ignored_keys: set[str] = set(st.session_state.get("grammar_ignored_keys", set()))
+        has_changes = len(tagged_changes) > 0
+        ignored_count = sum(1 for entry in tagged_changes if entry["key"] in ignored_keys)
+
+        annotated_html, active_items = _build_grammar_annotation(
+            grammar_result["original"],
+            tagged_changes,
+            ignored_keys,
+        )
+        show_fallback_diff = (
+            not has_changes
+            and not grammar_result["is_clean"]
+            and grammar_result["corrected"] != grammar_result["original"]
+        )
+        all_dismissed = has_changes and len(active_items) == 0 and ignored_count > 0
+
+        if show_fallback_diff:
+            accepted_target = grammar_result["corrected"]
+        elif has_changes and ignored_count == 0 and not is_stale:
+            accepted_target = grammar_result["corrected"]
+        elif has_changes and active_items:
+            accepted_target = grammar_input
+            for item in sorted(
+                (i for i in active_items if i["start"] is not None),
+                key=lambda i: i["start"],
+                reverse=True,
+            ):
+                accepted_target = _apply_single_grammar_change(
+                    accepted_target,
+                    item["change"],
+                    item["start"],
+                    item["end"],
+                )
+            for item in active_items:
+                if item["start"] is None:
+                    accepted_target = _apply_single_grammar_change(accepted_target, item["change"])
+        else:
+            accepted_target = grammar_input or grammar_result["original"]
+
+        if active_items or show_fallback_diff:
+            st.markdown("### 📝 Suggested Fixes")
+            col_acc, col_rest, _ = st.columns([1.2, 1.2, 1.6])
+            with col_acc:
+                st.button(
+                    f"✅ Accept all ({len(active_items)})" if active_items else "✅ Accept rewrite",
+                    type="primary",
+                    use_container_width=True,
+                    key="btn_grammar_accept_all",
+                    on_click=_accept_all_grammar_callback,
+                    args=(accepted_target,),
+                )
+            with col_rest:
+                if ignored_count > 0:
+                    st.button(
+                        f"↩️ Restore ignored ({ignored_count})",
+                        use_container_width=True,
+                        key="btn_grammar_restore",
+                        on_click=_restore_ignored_callback,
+                    )
+
+            if show_fallback_diff:
+                diff_html = _render_fallback_diff_html(
+                    grammar_result["original"],
+                    grammar_result["corrected"],
+                )
+                st.markdown(f'<div class="grammar-preview">{diff_html}</div>', unsafe_allow_html=True)
+            else:
+                st.markdown(
+                    f'<div class="grammar-preview">{annotated_html}</div>',
+                    unsafe_allow_html=True,
+                )
+                for item in active_items:
+                    ch: prompts.GrammarChange = item["change"]
+                    cat = ch.category if ch.category in prompts.VALID_GRAMMAR_CATEGORIES else "grammar"
+                    repl_display = "(remove)" if ch.replacement == "" else html.escape(ch.replacement)
+                    reason_html = (
+                        f'<div class="g-reason">{html.escape(ch.reason)}</div>'
+                        if ch.reason
+                        else ""
+                    )
+                    c_card, c_apply, c_ignore = st.columns([3.4, 0.8, 0.8])
+                    with c_card:
+                        st.markdown(
+                            f'<div class="grammar-issue grammar-issue-{cat}">'
+                            f'<div><span class="g-pill g-pill-{cat}">{html.escape(cat)}</span>'
+                            f'<span class="g-orig">{html.escape(ch.original)}</span>→'
+                            f'<span class="g-repl">{repl_display}</span></div>'
+                            f"{reason_html}</div>",
+                            unsafe_allow_html=True,
+                        )
+                    with c_apply:
+                        st.write("")
+                        if ch.original and ch.original in grammar_input:
+                            st.button(
+                                "Apply",
+                                key=f"g_apply_{item['key']}",
+                                use_container_width=True,
+                                on_click=_apply_one_grammar_callback,
+                                args=(item["idx"], item["start"], item["end"]),
+                            )
+                        else:
+                            st.button(
+                                "Accept all",
+                                key=f"g_apply_all_{item['key']}",
+                                use_container_width=True,
+                                on_click=_accept_all_grammar_callback,
+                                args=(accepted_target,),
+                            )
+                    with c_ignore:
+                        st.write("")
+                        st.button(
+                            "Ignore",
+                            key=f"g_ignore_{item['key']}",
+                            use_container_width=True,
+                            on_click=_ignore_grammar_callback,
+                            args=(item["key"],),
+                        )
+
+            st.caption("Quick copy (corrected message):")
+            st.code(accepted_target, language=None)
+        elif all_dismissed:
+            st.markdown(
+                f'<div class="grammar-clean-banner">✓ All {ignored_count} suggestion(s) ignored for this draft</div>',
+                unsafe_allow_html=True,
+            )
+            st.button(
+                "↩️ Restore ignored",
+                key="btn_grammar_restore_all",
+                on_click=_restore_ignored_callback,
+            )
+            st.code(grammar_input or grammar_result["original"], language=None)
+        else:
+            st.markdown(
+                '<div class="grammar-clean-banner">✅ Clean — ready to send</div>',
+                unsafe_allow_html=True,
+            )
+            st.code(grammar_result["original"], language=None)
+
+        latency_ms = max(1, round(grammar_result["latency_seconds"] * 1000))
+        latency_label = "cached · 0ms" if grammar_result.get("cached") else f"{latency_ms}ms"
+        st.markdown(
+            f'<div class="stats-pill">⚡ {html.escape(latency_label)}</div>'
+            f'<div class="stats-pill">🤖 {html.escape(grammar_result["provider"].upper())} / {html.escape(grammar_result["model"])}</div>'
+            f'<div class="stats-pill">🎚️ {html.escape(grammar_result["level"].title())}</div>',
+            unsafe_allow_html=True,
+        )
+
+        handoff_text = (
+            grammar_result["corrected"]
+            if (show_fallback_diff or (active_items and ignored_count == 0 and not is_stale))
+            else (grammar_input or grammar_result["original"])
+        )
+        col_h1, col_h2, _ = st.columns([1.3, 1.3, 1.8])
+        with col_h1:
+            st.button(
+                "✨ Elevate in Enhance",
+                key="btn_grammar_handoff_enh",
+                use_container_width=True,
+                on_click=_handoff_grammar_callback,
+                args=("enhance", handoff_text),
+            )
+        with col_h2:
+            st.button(
+                "🖋️ Refine in Polish",
+                key="btn_grammar_handoff_pol",
+                use_container_width=True,
+                on_click=_handoff_grammar_callback,
+                args=("polish", handoff_text),
+            )
+
+
+# =========================================================================== #
+# TAB 5: ARCHITECTURE & GUIDE
 # =========================================================================== #
 
 with tab_about:
@@ -699,9 +1405,10 @@ with tab_about:
         2. **Provider Agnostic**: Seamlessly toggle between Groq, OpenAI, OpenRouter, or local/remote OpenAI-compatible endpoints.
         3. **Nuance-Driven System Instructions**: Avoids dictionary-dump obscurity; enforces natural native elegance, collocational accuracy, and stylistic register.
 
-        #### 🎛️ Three Specialized Modes
+        #### 🎛️ Four Specialized Modes
         - **Enhance Phrase**: Elevates ordinary sentences to C1/C2 mastery while strictly preserving meaning and intent.
         - **C2 Synonyms**: Explores context-dependent alternatives with subtle connotations, register notes, and interchangeability warnings.
         - **Polish**: Refines and polishes prose while meticulously preserving your authentic personal voice.
+        - **Quick Grammar**: Fast, voice-preserving spelling, grammar, and punctuation checks for live chat, Slack, DMs, and email.
         """
     )
