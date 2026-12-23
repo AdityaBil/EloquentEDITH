@@ -20,6 +20,12 @@ import {
 import GrammarStudio from "./components/GrammarStudio";
 import FormattedNotes from "./components/FormattedNotes";
 import AnimatedCheck from "./components/AnimatedCheck";
+import EditorialBackdrop from "./components/EditorialBackdrop";
+import MagneticButton from "./components/MagneticButton";
+import VintageBook from "./components/VintageBook";
+import LevelHierarchyModal from "./components/LevelHierarchyModal";
+import { useVelocityTilt } from "./hooks/useVelocityTilt";
+import { useCardSpotlight } from "./hooks/useCardSpotlight";
 import { computeFallbackWordDiff } from "./utils/textDiff";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -85,6 +91,29 @@ function tempLabel(value) {
   return "Creative";
 }
 
+function lerpHex(hexA, hexB, t) {
+  const clamped = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(ar + (br - ar) * clamped);
+  const g = Math.round(ag + (bg - ag) * clamped);
+  const bl = Math.round(ab + (bb - ab) * clamped);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+function tempToneColor(value) {
+  // Cool slate-lime (0.0) -> crisp accent lime (0.7) -> warm sand-coral (1.5)
+  if (value <= 0.7) return lerpHex("#9ebaa2", "#d4e57a", value / 0.7);
+  if (value <= 1.15) return lerpHex("#d4e57a", "#dfc29a", (value - 0.7) / 0.45);
+  return lerpHex("#dfc29a", "#e07a6b", (value - 1.15) / 0.35);
+}
+
 function fallbackCopy(value) {
   const helper = document.createElement("textarea");
   helper.value = value;
@@ -135,17 +164,28 @@ function App() {
   const [view, setView] = useState("result"); // "result" | "compare"
   const [resultVersion, setResultVersion] = useState(0);
   const [synonymCopied, setSynonymCopied] = useState(null);
+  const [bookOpen, setBookOpen] = useState(false);
+  const [tempActive, setTempActive] = useState(false);
 
   // Ephemeral in-memory cache only (zero localStorage/sessionStorage/IndexedDB)
   const generateCacheRef = useRef(new Map());
   const generateAbortRef = useRef(null);
   const registerRef = useRef(null);
   const registerButtonRef = useRef(null);
+  const bookButtonRef = useRef(null);
+  const tempControlRef = useRef(null);
+  const tempSettleTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
   const synonymCopyTimerRef = useRef(null);
   const loadingRef = useRef(loading);
+  const bookOpenRef = useRef(bookOpen);
   const generateRef = useRef(null);
   loadingRef.current = loading;
+  bookOpenRef.current = bookOpen;
+
+  const { impulse: tiltTemp, reset: resetTempTilt } = useVelocityTilt(tempControlRef);
+  const editorSpot = useCardSpotlight();
+  const resultSpot = useCardSpotlight();
 
   const isGrammarMode = mode === "grammar";
   const activeTemp = isGrammarMode ? grammarTemperature : temperature;
@@ -156,6 +196,7 @@ function App() {
 
   const tempPercent = Math.max(0, Math.min(100, (activeTemp / 1.5) * 100));
   const tokensPercent = Math.max(0, Math.min(100, ((activeMaxTokens - 128) / (2048 - 128)) * 100));
+  const tempTone = tempToneColor(activeTemp);
 
   // Quietly wake Render backend & open TLS pool as soon as the app loads
   useEffect(() => {
@@ -180,8 +221,23 @@ function App() {
     return () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (synonymCopyTimerRef.current !== null) window.clearTimeout(synonymCopyTimerRef.current);
+      if (tempSettleTimerRef.current !== null) window.clearTimeout(tempSettleTimerRef.current);
     };
   }, []);
+
+  function wakeTempBadge(autoHideMs = 1050) {
+    setTempActive(true);
+    if (tempSettleTimerRef.current !== null) {
+      window.clearTimeout(tempSettleTimerRef.current);
+      tempSettleTimerRef.current = null;
+    }
+    if (autoHideMs > 0) {
+      tempSettleTimerRef.current = window.setTimeout(() => {
+        setTempActive(false);
+        tempSettleTimerRef.current = null;
+      }, autoHideMs);
+    }
+  }
 
   // Lock page scroll while the mobile drawer is open, and close it when resizing to desktop
   useEffect(() => {
@@ -232,6 +288,7 @@ function App() {
   }, [result, mode, input]);
 
   function resetParameters() {
+    resetTempTilt();
     if (isGrammarMode) {
       setGrammarTemperature(DEFAULT_GRAMMAR_TEMPERATURE);
       setGrammarMaxTokens(DEFAULT_GRAMMAR_MAX_TOKENS);
@@ -423,6 +480,7 @@ function App() {
 
   useEffect(() => {
     function handleWindowKeyDown(event) {
+      if (bookOpenRef.current) return;
       if (event.key === "Escape") {
         setMobileOpen(false);
         setRegisterOpen(false);
@@ -488,28 +546,60 @@ function App() {
         </div>
 
         <div className="params-panel">
-          <div className="param-control">
+          <div
+            className={`param-control temp-param-control ${tempActive ? "is-temp-active" : ""}`}
+            ref={tempControlRef}
+            style={{ "--temp-tone": tempTone, "--range-pct": `${tempPercent}%` }}
+            onPointerEnter={() => wakeTempBadge(0)}
+            onPointerLeave={() => setTempActive(false)}
+          >
             <div className="param-label-row">
               <label htmlFor="param-temperature">Temperature</label>
-              <span className="param-value" key={`temp-${activeTemp.toFixed(2)}`}>{activeTemp.toFixed(2)}</span>
+              <span className="param-value temp-value-chip" key={`temp-${activeTemp.toFixed(2)}`}>
+                {activeTemp.toFixed(2)}
+              </span>
             </div>
-            <input
-              id="param-temperature"
-              type="range"
-              min={0}
-              max={1.5}
-              step={0.05}
-              value={activeTemp}
-              style={{ "--range-pct": `${tempPercent}%` }}
-              onChange={(event) => {
-                const next = Number(event.target.value);
-                if (isGrammarMode) setGrammarTemperature(next);
-                else setTemperature(next);
-              }}
-            />
+            <div className="temp-slider-shell">
+              <div className="temp-pendulum-anchor" aria-hidden="true">
+                <span className="temp-pendulum-badge">
+                  <span className="temp-pendulum-val">{activeTemp.toFixed(2)}</span>
+                  <span className="temp-pendulum-sep">·</span>
+                  <span className="temp-pendulum-label">{tempLabel(activeTemp)}</span>
+                </span>
+              </div>
+              <input
+                id="param-temperature"
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={activeTemp}
+                style={{ "--range-pct": `${tempPercent}%` }}
+                onPointerDown={() => wakeTempBadge(0)}
+                onPointerUp={() => wakeTempBadge(950)}
+                onFocus={() => wakeTempBadge(0)}
+                onBlur={() => setTempActive(false)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+                    tiltTemp(Math.min(1.5, activeTemp + 0.05), 1);
+                    wakeTempBadge(950);
+                  } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+                    tiltTemp(Math.max(0, activeTemp - 0.05), -1);
+                    wakeTempBadge(950);
+                  }
+                }}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  tiltTemp(next);
+                  wakeTempBadge(950);
+                  if (isGrammarMode) setGrammarTemperature(next);
+                  else setTemperature(next);
+                }}
+              />
+            </div>
             <div className="param-scale">
               <span>0.0</span>
-              <span className="param-tag">{tempLabel(activeTemp)}</span>
+              <span className="param-tag temp-tone-tag">{tempLabel(activeTemp)}</span>
               <span>1.5</span>
             </div>
           </div>
@@ -556,9 +646,18 @@ function App() {
       </aside>
 
       <main className="main-area">
+        <EditorialBackdrop />
         <header className="topbar enter" style={{ "--enter-index": 0 }}>
           <button type="button" className="icon-button mobile-menu" aria-label="Open menu" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
           <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{current.label}</strong></div>
+          <div className="colophon-stamp" aria-hidden="true">
+            <span className="colophon-rule" />
+            <span className="colophon-dot" />
+            <span className="colophon-brand">ART OF WRITING</span>
+            <span className="colophon-sep">·</span>
+            <span>ED. II</span>
+            <span className="colophon-rule" />
+          </div>
           <div className="topbar-right"><span className="live-pill"><span className="status-dot" /> private draft space</span><button type="button" className="avatar" aria-label="Private draft account">AB</button></div>
         </header>
 
@@ -569,6 +668,11 @@ function App() {
               <h1 className="enter" style={{ "--enter-index": 2 }}>{current.title}</h1>
               <p className="hero-description enter" style={{ "--enter-index": 3 }}>{current.description}</p>
             </div>
+            <VintageBook
+              ref={bookButtonRef}
+              open={bookOpen}
+              onOpen={() => setBookOpen(true)}
+            />
             {mode === "grammar" ? (
               <div className="grammar-level-picker enter" style={{ "--enter-index": 4 }}>
                 <span className="level-picker-label" id="grammar-level-label">Fix level</span>
@@ -595,10 +699,13 @@ function App() {
             ) : (
               <div className="register-picker enter" style={{ "--enter-index": 4 }} ref={registerRef} onKeyDown={handleRegisterKeyDown}>
                 <span className="register-label" id="style-label">Writing register</span>
-                <button
+                <MagneticButton
                   ref={registerButtonRef}
-                  type="button"
                   className="register-trigger"
+                  maxX={4}
+                  maxY={2.5}
+                  innerX={1.2}
+                  innerY={0.8}
                   aria-haspopup="listbox"
                   aria-expanded={registerOpen}
                   aria-labelledby="style-label style-current"
@@ -607,7 +714,7 @@ function App() {
                 >
                   <span id="style-current">{style}</span>
                   <ChevronDown size={15} aria-hidden="true" />
-                </button>
+                </MagneticButton>
                 {registerOpen && (
                   <ul className="register-menu" role="listbox" id="style-listbox" aria-labelledby="style-label">
                     {STYLES.map((item, index) => (
@@ -645,7 +752,7 @@ function App() {
             ) : (
               <>
                 <section className="workspace-grid">
-                  <div className="editor-card panel-card">
+                  <div className="editor-card panel-card" ref={editorSpot.ref} {...editorSpot.handlers}>
                     <div className="panel-topline">
                       <div className="panel-heading">
                         <span className="panel-kicker">01 / Your words</span>
@@ -671,7 +778,7 @@ function App() {
                     </div>
                   </div>
 
-                  <div className={`result-card panel-card ${result ? "has-result" : ""}`} aria-busy={loading}>
+                  <div className={`result-card panel-card ${result ? "has-result" : ""}`} aria-busy={loading} ref={resultSpot.ref} {...resultSpot.handlers}>
                     <div className="panel-topline">
                       <div className="panel-heading">
                         <span className="panel-kicker">02 / The refinement</span>
@@ -828,10 +935,18 @@ function App() {
                   </div>
                   <div className="cta-group">
                     <span className="cta-shortcut" aria-hidden="true"><kbd>Ctrl/⌘</kbd><kbd>Enter</kbd></span>
-                    <button type="button" className="primary-action" onClick={generate} disabled={loading}>
+                    <MagneticButton
+                      className="primary-action"
+                      onClick={generate}
+                      disabled={loading}
+                      maxX={6}
+                      maxY={4}
+                      innerX={2}
+                      innerY={1.5}
+                    >
                       <span>{loading ? "Working…" : current.action}</span>
                       {!loading && <ArrowUpRight size={17} />}
-                    </button>
+                    </MagneticButton>
                   </div>
                 </div>
               </>
@@ -839,9 +954,9 @@ function App() {
           </div>
 
           <section className="principles-row enter" style={{ "--enter-index": 5 }}>
-            <div><span className="principle-number">01</span><strong>Context before thesaurus</strong><p>A synonym only helps when its connotation and collocation are right.</p></div>
-            <div><span className="principle-number">02</span><strong>Natural, never ornate</strong><p>High-level English should feel effortless—not artificially elaborate.</p></div>
-            <div><span className="principle-number">03</span><strong>Your voice remains yours</strong><p>Polish should reveal the writer, not replace them.</p></div>
+            <div><span className="principle-number">I</span><strong>Context before thesaurus</strong><p>A synonym only helps when its connotation and collocation are right.</p></div>
+            <div><span className="principle-number">II</span><strong>Natural, never ornate</strong><p>High-level English should feel effortless—not artificially elaborate.</p></div>
+            <div><span className="principle-number">III</span><strong>Your voice remains yours</strong><p>Polish should reveal the writer, not replace them.</p></div>
           </section>
           <footer className="page-footer enter" style={{ "--enter-index": 6 }}>
             <span>Built for writers who care about the exact word.</span>
@@ -849,6 +964,12 @@ function App() {
           </footer>
         </div>
       </main>
+      <LevelHierarchyModal
+        open={bookOpen}
+        onClose={() => setBookOpen(false)}
+        onExploreSynonym={(word) => handoffToMode("synonyms", word)}
+        returnFocusRef={bookButtonRef}
+      />
     </div>
   );
 }

@@ -11,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import AnimatedCheck from "./AnimatedCheck";
+import MagneticButton from "./MagneticButton";
+import { useCardSpotlight } from "../hooks/useCardSpotlight";
 import {
   applySingleChange,
   buildHighlightedSegments,
@@ -692,12 +694,14 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
     }
   }
 
+  const editorSpot = useCardSpotlight();
+  const resultSpot = useCardSpotlight();
   const canAcceptOrFix = Boolean(result) && (activeCount > 0 || showFallbackDiff);
 
   return (
     <div className="grammar-studio" onKeyDown={handleKeyDown}>
       <section className="workspace-grid">
-        <div className="editor-card panel-card grammar-editor-card">
+        <div className="editor-card panel-card grammar-editor-card" ref={editorSpot.ref} {...editorSpot.handlers}>
           <div className="panel-topline">
             <div>
               <span className="panel-kicker">01 / Your message</span>
@@ -787,6 +791,8 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
           className={`result-card panel-card grammar-result-card ${
             result ? "has-result" : ""
           } ${isStaleResult ? "is-stale" : ""}`}
+          ref={resultSpot.ref}
+          {...resultSpot.handlers}
         >
           <div className="panel-topline grammar-result-topline">
             <div className="grammar-result-title-group">
@@ -810,15 +816,18 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
                 </button>
               )}
               {trimmedText && (
-                <button
-                  type="button"
+                <MagneticButton
                   className={`fix-copy-button ${copied ? "is-copied" : ""}`}
                   onClick={handleFixAndCopy}
                   title="Accept fixes and copy (Ctrl/Cmd + Shift + C)"
+                  maxX={5}
+                  maxY={3}
+                  innerX={1.6}
+                  innerY={1}
                 >
                   {copied ? <AnimatedCheck size={14} /> : <Clipboard size={13} />}
                   <span>{copied ? "Copied!" : canAcceptOrFix ? "Fix & Copy" : "Copy"}</span>
-                </button>
+                </MagneticButton>
               )}
             </div>
           </div>
