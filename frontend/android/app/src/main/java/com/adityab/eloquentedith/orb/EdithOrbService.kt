@@ -384,6 +384,7 @@ class EdithOrbService : Service() {
             x = when (config.snapEdge) {
                 "left" -> 0
                 "right" -> (bounds.width() - size).coerceAtLeast(0)
+                "free" -> (bounds.width() - size - dp(12)).coerceAtLeast(0)
                 else -> (bounds.width() - size).coerceAtLeast(0)
             }
             y = ((bounds.height() * 0.58f).toInt() - size / 2).coerceAtLeast(topInset + dp(10))
@@ -424,10 +425,16 @@ class EdithOrbService : Service() {
         if (paused || view.visibility != View.VISIBLE) return
         view.animate().cancel()
         val size = orbSizePx()
+        val params = orbParams
+        val bounds = screenBounds()
+        val nearEdge = params == null ||
+            params.x <= dp(4) ||
+            params.x >= (bounds.width() - size - dp(4)).coerceAtLeast(0)
+        val shouldTuck = collapse && (config.snapEdge != "free" || excludedNow || nearEdge)
         val offset = if (orbSideRight()) size * 0.42f else -size * 0.42f
         view.animate()
-            .translationX(if (collapse) offset else 0f)
-            .alpha(if (collapse) 0.5f else config.opacity.coerceIn(0.5f, 1f))
+            .translationX(if (shouldTuck) offset else 0f)
+            .alpha(if (collapse) 0.55f else config.opacity.coerceIn(0.5f, 1f))
             .setDuration(220L)
             .start()
     }
@@ -608,6 +615,21 @@ class EdithOrbService : Service() {
         val bounds = screenBounds()
         val size = orbSizePx()
         val maxX = (bounds.width() - size).coerceAtLeast(0)
+        if (config.snapEdge == "free") {
+            params.x = params.x.coerceIn(0, maxX)
+            clampOrbToInsets()
+            val tilt = SpringAnimation(view, DynamicAnimation.ROTATION, 0f).apply {
+                spring = SpringForce(0f).apply {
+                    stiffness = SpringForce.STIFFNESS_MEDIUM
+                    dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
+                }
+            }
+            tiltAnimation = tilt
+            tilt.start()
+            view.alpha = config.opacity.coerceIn(0.5f, 1f)
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            return
+        }
         val center = params.x + size / 2f
         val targetEdge = when (config.snapEdge) {
             "left" -> "left"
@@ -702,7 +724,18 @@ class EdithOrbService : Service() {
             onReplace = { text -> EdithAccessibilityService.replaceFocusedText(text) },
             onCopy = { closePopover() },
             onDismiss = { closePopover() },
-            onOrbState = { state, count -> updateOrbState(state, count) }
+            onOrbState = { state, count -> updateOrbState(state, count) },
+            initialLevel = config.grammarLevel,
+            initialTemperature = config.grammarTemperature.toDouble(),
+            initialMaxTokens = config.grammarMaxTokens,
+            onGrammarSettingsChanged = { nextLevel, nextTemp ->
+                val updated = config.copy(
+                    grammarLevel = nextLevel,
+                    grammarTemperature = nextTemp.toFloat().coerceIn(0.0f, 1.5f)
+                )
+                config = updated
+                OrbPrefs.save(this, updated)
+            }
         )
         if (hostKeepsKeyboard) view.setHostKeepsKeyboard()
 
@@ -793,7 +826,12 @@ class EdithOrbService : Service() {
             updateOrbState(OrbView.State.CHECKING, 0)
             netExecutor.execute {
                 try {
-                    val res = api.checkGrammar(text, "minimal")
+                    val res = api.checkGrammar(
+                        text,
+                        config.grammarLevel,
+                        config.grammarTemperature.toDouble(),
+                        config.grammarMaxTokens
+                    )
                     mainHandler.post {
                         if (destroyed || id != liveRequestId || popover != null) return@post
                         if (res.isClean) updateOrbState(OrbView.State.CLEAN, 0)
@@ -823,16 +861,30 @@ class EdithOrbService : Service() {
     }
 
     private fun reloadConfig() {
+        val previous = config
         config = OrbPrefs.load(this)
         if (!config.enabled) {
             stopSelf()
+            return
+        }
+        EdithAccessibilityService.liveCheckEnabled = config.liveAssist
+        val layoutChanged =
+            previous.sizeDp != config.sizeDp ||
+                previous.snapEdge != config.snapEdge ||
+                previous.opacity != config.opacity
+        if (!layoutChanged && orbView != null) {
+            popover?.applyGrammarSettings(
+                config.grammarLevel,
+                config.grammarTemperature.toDouble(),
+                config.grammarMaxTokens
+            )
+            api.warmup()
             return
         }
         closePopover()
         removeOrb()
         addOrb()
         applyCollapsed(excludedNow || idleCollapsed || paused)
-        EdithAccessibilityService.liveCheckEnabled = config.liveAssist
         api.warmup()
     }
 }

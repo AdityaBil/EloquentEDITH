@@ -12,9 +12,12 @@ data class OrbConfig(
     val enabled: Boolean = false,
     val inAppOrb: Boolean = false,
     val sizeDp: Int = 48,
-    val opacity: Float = 0.85f,
-    val snapEdge: String = "auto",
+    val opacity: Float = 0.9f,
+    val snapEdge: String = "free",
     val liveAssist: Boolean = false,
+    val grammarLevel: String = "minimal",
+    val grammarTemperature: Float = 0.0f,
+    val grammarMaxTokens: Int = 512,
     val excludedPackages: List<String> = DEFAULT_EXCLUDED
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -24,6 +27,9 @@ data class OrbConfig(
         put("opacity", opacity.toDouble())
         put("snapEdge", snapEdge)
         put("liveAssist", liveAssist)
+        put("grammarLevel", grammarLevel)
+        put("grammarTemperature", grammarTemperature.toDouble())
+        put("grammarMaxTokens", grammarMaxTokens)
         put("excludedPackages", JSONArray(excludedPackages))
     }
 
@@ -63,16 +69,26 @@ data class OrbConfig(
                 }
             }
             val size = if (obj.optInt("sizeDp", 48) == 42) 42 else 48
-            val snap = obj.optString("snapEdge", "auto").let {
-                if (it == "left" || it == "right") it else "auto"
+            val snap = obj.optString("snapEdge", "free").let {
+                if (it == "left" || it == "right" || it == "auto" || it == "free") it else "free"
             }
+            val level = obj.optString("grammarLevel", "minimal").let {
+                if (it == "minimal" || it == "smooth" || it == "polite") it else "minimal"
+            }
+            val temp = obj.optDouble("grammarTemperature", 0.0).let {
+                if (it.isNaN()) 0.0f else it.toFloat().coerceIn(0.0f, 1.5f)
+            }
+            val maxTokens = obj.optInt("grammarMaxTokens", 512).coerceIn(128, 2048)
             return OrbConfig(
                 enabled = obj.optBoolean("enabled", false),
                 inAppOrb = obj.optBoolean("inAppOrb", false),
                 sizeDp = size,
-                opacity = obj.optDouble("opacity", 0.85).toFloat().coerceIn(0.5f, 1f),
+                opacity = obj.optDouble("opacity", 0.9).toFloat().coerceIn(0.5f, 1f),
                 snapEdge = snap,
                 liveAssist = obj.optBoolean("liveAssist", false),
+                grammarLevel = level,
+                grammarTemperature = temp,
+                grammarMaxTokens = maxTokens,
                 excludedPackages = if (arr == null) DEFAULT_EXCLUDED else excluded
             )
         }

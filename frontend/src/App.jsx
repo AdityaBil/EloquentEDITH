@@ -46,9 +46,12 @@ const WEB_ORB_CONFIG = {
   enabled: false,
   inAppOrb: false,
   sizeDp: 48,
-  opacity: 0.85,
-  snapEdge: "auto",
+  opacity: 0.92,
+  snapEdge: "free",
   liveAssist: false,
+  grammarLevel: "minimal",
+  grammarTemperature: 0.0,
+  grammarMaxTokens: 512,
   excludedPackages: [],
 };
 
@@ -295,6 +298,81 @@ function App() {
     setInAppOrbOn(Boolean(next.inAppOrb) && platformNotAndroid(bridge));
   }, []);
 
+  const handleOrbTrigger = useCallback(async () => {
+    const bridge = nativeBridgeRef.current;
+    const grammarSnapshot = {
+      grammarLevel,
+      grammarTemperature: Number(grammarTemperature.toFixed(2)),
+      grammarMaxTokens,
+    };
+
+    if (bridge?.platform === "android") {
+      const active = Boolean(orbConfigRef.current?.enabled);
+      if (active) {
+        await applyOrbConfig({ enabled: false, inAppOrb: false });
+        return;
+      }
+      const status = await bridge.getOverlayPermissionStatus();
+      if (!status?.granted) {
+        await applyOrbConfig(grammarSnapshot);
+        setOrbSettingsOpen(true);
+        return;
+      }
+      warmEngineNow();
+      await applyOrbConfig({
+        enabled: true,
+        inAppOrb: false,
+        ...grammarSnapshot,
+      });
+      return;
+    }
+
+    const currentlyOpen = Boolean(orbConfigRef.current?.inAppOrb);
+    if (currentlyOpen) {
+      await applyOrbConfig({
+        inAppOrb: false,
+        ...(bridge?.platform === "ios" ? { enabled: false } : {}),
+      });
+      return;
+    }
+
+    warmEngineNow();
+    await applyOrbConfig({
+      inAppOrb: true,
+      ...(bridge?.platform === "ios" ? { enabled: true } : {}),
+      snapEdge: orbConfigRef.current?.snapEdge || "free",
+      ...grammarSnapshot,
+    });
+  }, [applyOrbConfig, grammarLevel, grammarTemperature, grammarMaxTokens]);
+
+  // Keep an active Android floating Orb synced with the app's Quick Grammar settings.
+  useEffect(() => {
+    const bridge = nativeBridgeRef.current;
+    if (!bridge || bridge.platform !== "android" || !orbConfigRef.current?.enabled) return undefined;
+    const roundedTemp = Number(grammarTemperature.toFixed(2));
+    const timer = window.setTimeout(() => {
+      const currentCfg = orbConfigRef.current;
+      if (!currentCfg?.enabled) return;
+      if (
+        currentCfg.grammarLevel === grammarLevel &&
+        Number((currentCfg.grammarTemperature ?? 0).toFixed(2)) === roundedTemp &&
+        (currentCfg.grammarMaxTokens ?? DEFAULT_GRAMMAR_MAX_TOKENS) === grammarMaxTokens
+      ) {
+        return;
+      }
+      const next = {
+        ...currentCfg,
+        grammarLevel,
+        grammarTemperature: roundedTemp,
+        grammarMaxTokens,
+      };
+      orbConfigRef.current = next;
+      setOrbConfig(next);
+      bridge.updateOrbConfig(next);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [grammarLevel, grammarTemperature, grammarMaxTokens]);
+
   // Native shell boot: load bridge + settings, read pending share text, resume warmup
   useEffect(() => {
     if (!isNativeShell()) return undefined;
@@ -342,6 +420,20 @@ function App() {
           warmEngineNow();
         }
       };
+      const syncFromNativePrefs = async () => {
+        const latest = await bridge.getOrbConfig();
+        if (cancelled || !latest) return;
+        const mergedLatest = { ...bridge.DEFAULT_ORB_CONFIG, ...latest };
+        orbConfigRef.current = mergedLatest;
+        setOrbConfig(mergedLatest);
+        if (["minimal", "smooth", "polite"].includes(mergedLatest.grammarLevel)) {
+          setGrammarLevel(mergedLatest.grammarLevel);
+        }
+        if (typeof mergedLatest.grammarTemperature === "number" && Number.isFinite(mergedLatest.grammarTemperature)) {
+          const clamped = Math.max(0, Math.min(1.5, Math.round(mergedLatest.grammarTemperature * 20) / 20));
+          setGrammarTemperature(clamped);
+        }
+      };
       await takePending();
       shareHandle = await bridge.onSharedText((sharedText) => {
         const shared = (sharedText || "").trim();
@@ -349,6 +441,7 @@ function App() {
       });
       resumeHandle = await bridge.onAppResume(() => {
         warmEngineNow();
+        syncFromNativePrefs();
         takePending();
       });
       bridge.hideSplashScreen?.();
@@ -680,7 +773,9 @@ function App() {
   const isNative = Boolean(mobileInfo);
   const showInstallBtn = !isNative && !installedStandalone && (isMobileDevice || Boolean(deferredPrompt));
   const showOrb = inAppOrbOn && (isNative || Boolean(orbConfig?.inAppOrb));
+  const isOrbActive = mobileInfo?.platform === "android" ? Boolean(orbConfig?.enabled) : showOrb;
   const orbSize = orbConfig?.sizeDp === 42 ? 42 : 48;
+  const grammarLevelLabel = GRAMMAR_LEVELS.find((preset) => preset.id === grammarLevel)?.label || "Minimal";
 
   return (
     <div
@@ -887,7 +982,32 @@ function App() {
               </button>
             )}
             <span className="live-pill"><span className="status-dot" /> private draft space</span>
-            <button type="button" className="avatar" aria-label="Eloquent Edith private draft space">EE</button>
+            <button
+              type="button"
+              className={`avatar orb-trigger-3d ${isOrbActive ? "is-active" : ""}`}
+              onClick={handleOrbTrigger}
+              onMouseEnter={() => { import("./components/EdithOrb"); }}
+              onFocus={() => { import("./components/EdithOrb"); }}
+              aria-pressed={isOrbActive}
+              aria-label={
+                isOrbActive
+                  ? "Hide Quick Grammar Orb"
+                  : `Launch Quick Grammar Orb (${grammarLevelLabel}, temperature ${grammarTemperature.toFixed(2)})`
+              }
+              title={
+                isOrbActive
+                  ? "Hide Quick Grammar Orb"
+                  : `Quick Grammar Orb · ${grammarLevelLabel} · Temp ${grammarTemperature.toFixed(2)}`
+              }
+            >
+              <span className="orb-trigger-halo" aria-hidden="true" />
+              <span className="orb-trigger-rim" aria-hidden="true" />
+              <span className="orb-trigger-sphere" aria-hidden="true">
+                <span className="orb-trigger-specular" />
+                <span className="orb-trigger-glyph">EE</span>
+              </span>
+              {isOrbActive && <span className="orb-trigger-dot" aria-hidden="true" />}
+            </button>
           </div>
         </header>
 
@@ -1229,7 +1349,15 @@ function App() {
             onClose={() => setInstallOpen(false)}
             returnFocusRef={installBtnRef}
             orbEnabled={Boolean(orbConfig?.inAppOrb)}
-            onToggleOrb={(nextEnabled) => applyOrbConfig({ inAppOrb: nextEnabled })}
+            onToggleOrb={(nextEnabled) =>
+              applyOrbConfig({
+                inAppOrb: nextEnabled,
+                snapEdge: orbConfigRef.current?.snapEdge || "free",
+                grammarLevel,
+                grammarTemperature: Number(grammarTemperature.toFixed(2)),
+                grammarMaxTokens,
+              })
+            }
           />
         )}
       </Suspense>
@@ -1238,22 +1366,27 @@ function App() {
           <EdithOrb
             enabled={showOrb}
             size={orbSize}
+            opacity={orbConfig?.opacity ?? 0.92}
+            snapEdge={orbConfig?.snapEdge || "free"}
             status={orbStatus.status}
             issueCount={orbStatus.count}
             platform={mobileInfo?.platform || "web"}
-            onSelectMode={(nextMode) => handoffToMode(nextMode)}
-            onOpenBook={() => setBookOpen(true)}
-            onOpenSettings={
-              isNative
-                ? () => setOrbSettingsOpen(true)
-                : () => {
-                    setBookOpen(false);
-                    applyOrbConfig({ inAppOrb: false });
-                  }
-            }
+            apiBase={API_BASE}
+            level={grammarLevel}
+            temperature={grammarTemperature}
+            maxTokens={grammarMaxTokens}
+            onChangeLevel={setGrammarLevel}
+            onChangeTemperature={setGrammarTemperature}
+            onOpenStudio={(draftText) => {
+              if (typeof draftText === "string" && draftText.trim()) {
+                handoffToMode("grammar", draftText.trim());
+              } else {
+                selectMode("grammar");
+              }
+            }}
+            onOpenSettings={isNative ? () => setOrbSettingsOpen(true) : undefined}
             onHide={() => {
               if (mobileInfo?.platform === "ios") applyOrbConfig({ inAppOrb: false, enabled: false });
-              else if (isNative) applyOrbConfig({ inAppOrb: false });
               else applyOrbConfig({ inAppOrb: false });
             }}
           />

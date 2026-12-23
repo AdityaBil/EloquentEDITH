@@ -22,16 +22,19 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /**
- * Expanded floating refinement sheet.
- * Modes: Grammar, Enhance, Synonyms, Polish + offline CEFR lookup tab.
+ * Expanded floating Quick Grammar mini bar (with optional More toggle for
+ * Enhance, Synonyms, Polish, and offline CEFR lookup tab).
  * Zero persistence: drafts live in view fields + in-memory OkHttp LRU only.
  */
 class EdithPopoverView(
@@ -42,7 +45,11 @@ class EdithPopoverView(
     private val onReplace: (String) -> Boolean,
     private val onCopy: (String) -> Unit,
     private val onDismiss: () -> Unit,
-    private val onOrbState: (OrbView.State, Int) -> Unit
+    private val onOrbState: (OrbView.State, Int) -> Unit,
+    initialLevel: String = "minimal",
+    initialTemperature: Double = 0.0,
+    initialMaxTokens: Int = 512,
+    private val onGrammarSettingsChanged: ((String, Double) -> Unit)? = null
 ) : LinearLayout(context) {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -69,16 +76,20 @@ class EdithPopoverView(
 
     private var mode = "grammar"
     private var styleIndex = 0
-    private var levelIndex = 0
+    private var levelIndex = levels.indexOf(initialLevel.lowercase(Locale.US)).takeIf { it >= 0 } ?: 0
+    private var grammarTemp = ((initialTemperature.coerceIn(0.0, 1.5) * 20.0).roundToInt()) / 20.0
+    private var grammarMaxTokens = initialMaxTokens.coerceIn(128, 2048)
     private var liveCheck = true
     private var showCefr = false
+    private var showMoreModes = false
+    private var showTempRow = false
 
     private var workingText = initialText.trim()
     private var grammarResult: GrammarOutcome? = null
     private var writingResult: WritingOutcome? = null
     private var ignored = HashSet<Int>()
     private var applied = HashSet<Int>()
-    private var lastCheckedText = ""
+    private var lastCheckedKey = ""
     private var suppressWatcher = false
     private var busy = false
     private var cooldownRunnable: Runnable? = null
@@ -89,8 +100,15 @@ class EdithPopoverView(
 
     // Views
     private lateinit var headerStatus: TextView
+    private lateinit var moreToggle: TextView
+    private lateinit var tabsRow: LinearLayout
+    private lateinit var modeRowView: LinearLayout
     private val modeButtons = HashMap<String, TextView>()
     private lateinit var optionButton: TextView
+    private lateinit var tempButton: TextView
+    private lateinit var tempRow: LinearLayout
+    private lateinit var tempValueLabel: TextView
+    private lateinit var tempSeekBar: SeekBar
     private lateinit var liveButton: TextView
     private lateinit var input: EditText
     private lateinit var refineTab: TextView
@@ -197,12 +215,18 @@ class EdithPopoverView(
         }
         val dot = textView("●", 9f, lime, mono = true)
         header.addView(dot)
-        val title = textView("Eloquent Edith", 16f, ink, bold = true, serif = true)
+        val title = textView("Quick Grammar", 15f, ink, bold = true, serif = true)
         title.setPadding(dp(6), 0, 0, 0)
         header.addView(title)
         headerStatus = textView("warm", 9f, muted, mono = true)
         headerStatus.setPadding(dp(8), 0, 0, 0)
         header.addView(headerStatus, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        moreToggle = textView("More", 9.5f, muted, bold = true, mono = true)
+        moreToggle.setPadding(dp(8), dp(4), dp(8), dp(4))
+        moreToggle.background = rounded(Color.TRANSPARENT, Color.parseColor("#22FFFFFF"), 7f)
+        moreToggle.isClickable = true
+        moreToggle.setOnClickListener { toggleMoreModes() }
+        header.addView(moreToggle)
         val close = textView("×", 22f, muted)
         close.setPadding(dp(10), 0, dp(4), dp(2))
         close.isClickable = true
@@ -213,23 +237,24 @@ class EdithPopoverView(
     }
 
     private fun buildTabs() {
-        val tabs = LinearLayout(context).apply {
+        tabsRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             setPadding(0, dp(10), 0, 0)
+            visibility = GONE
         }
         refineTab = textView("Refine", 10.5f, lime, bold = true, mono = true)
         refineTab.gravity = Gravity.CENTER
         refineTab.setPadding(dp(10), dp(6), dp(10), dp(6))
         refineTab.setOnClickListener { showRefineTab() }
-        tabs.addView(refineTab)
+        tabsRow.addView(refineTab)
         cefrTab = textView("CEFR book", 10.5f, muted, bold = true, mono = true)
         cefrTab.gravity = Gravity.CENTER
         cefrTab.setPadding(dp(10), dp(6), dp(10), dp(6))
         cefrTab.setOnClickListener { showCefrTab() }
         val cefrLp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         cefrLp.marginStart = dp(6)
-        tabs.addView(cefrTab, cefrLp)
-        addView(tabs)
+        tabsRow.addView(cefrTab, cefrLp)
+        addView(tabsRow)
         stylePill(refineTab, true)
         stylePill(cefrTab, false)
     }
@@ -237,10 +262,11 @@ class EdithPopoverView(
     private fun buildRefinePanel() {
         refinePanel = LinearLayout(context).apply { orientation = VERTICAL }
 
-        // Mode pills
-        val modeRow = LinearLayout(context).apply {
+        // Mode pills (hidden by default so Orb opens in focused Quick Grammar mini bar mode)
+        modeRowView = LinearLayout(context).apply {
             orientation = HORIZONTAL
             setPadding(0, dp(10), 0, 0)
+            visibility = GONE
         }
         for ((i, id) in modeIds.withIndex()) {
             val btn = textView(modeLabels[i], 11f, muted, bold = true)
@@ -250,12 +276,12 @@ class EdithPopoverView(
             btn.setOnClickListener { selectMode(id) }
             val lp = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             if (i > 0) lp.marginStart = dp(5)
-            modeRow.addView(btn, lp)
+            modeRowView.addView(btn, lp)
             modeButtons[id] = btn
         }
-        refinePanel.addView(modeRow)
+        refinePanel.addView(modeRowView)
 
-        // Register / level cycler + live toggle
+        // Register / level cycler + temperature toggle + live toggle
         val optionRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -267,15 +293,63 @@ class EdithPopoverView(
         optionButton.isClickable = true
         optionButton.setOnClickListener { cycleOption() }
         optionRow.addView(optionButton)
+        tempButton = textView(formatTempChip(), 10f, lime, mono = true)
+        tempButton.setPadding(dp(9), dp(5), dp(9), dp(5))
+        tempButton.background = rounded(bg, Color.parseColor("#22FFFFFF"), 8f)
+        tempButton.isClickable = true
+        tempButton.setOnClickListener { toggleTempRow() }
+        val tempLp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        tempLp.marginStart = dp(6)
+        optionRow.addView(tempButton, tempLp)
         liveButton = textView("Live · ON", 10f, lime, mono = true)
         liveButton.setPadding(dp(9), dp(5), dp(9), dp(5))
         liveButton.background = rounded(Color.parseColor("#1AD4E57A"), Color.parseColor("#66D4E57A"), 8f)
         liveButton.isClickable = true
         liveButton.setOnClickListener { toggleLive() }
         val liveLp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        liveLp.marginStart = dp(8)
+        liveLp.marginStart = dp(6)
         optionRow.addView(liveButton, liveLp)
         refinePanel.addView(optionRow)
+
+        // Collapsible temperature slider row (0.00 - 1.50 in 0.05 steps)
+        tempRow = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = rounded(bg, Color.parseColor("#22FFFFFF"), 10f)
+            visibility = GONE
+        }
+        val tempHead = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tempLabel = textView("Temperature", 10f, muted, mono = true)
+        tempHead.addView(tempLabel, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tempValueLabel = textView(String.format(Locale.US, "%.2f", grammarTemp), 10f, lime, bold = true, mono = true)
+        tempHead.addView(tempValueLabel)
+        tempRow.addView(tempHead)
+        tempSeekBar = SeekBar(context).apply {
+            max = 30
+            progress = (grammarTemp * 20.0).roundToInt().coerceIn(0, 30)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    grammarTemp = progress / 20.0
+                    updateTempLabels()
+                    onGrammarSettingsChanged?.invoke(levels[levelIndex], grammarTemp)
+                    handler.removeCallbacks(debounceRunnable)
+                    if (mode == "grammar" && workingText.isNotBlank()) {
+                        handler.postDelayed(debounceRunnable, 280L)
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        tempRow.addView(tempSeekBar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val tempRowLp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        tempRowLp.topMargin = dp(6)
+        refinePanel.addView(tempRow, tempRowLp)
+        updateTempLabels()
 
         // Input
         val inputWrap = LinearLayout(context).apply {
@@ -419,6 +493,19 @@ class EdithPopoverView(
         }
     }
 
+    fun applyGrammarSettings(level: String, temperature: Double, maxTokens: Int) {
+        val nextIndex = levels.indexOf(level.lowercase(Locale.US)).takeIf { it >= 0 } ?: levelIndex
+        val nextTemp = ((temperature.coerceIn(0.0, 1.5) * 20.0).roundToInt()) / 20.0
+        val nextMax = maxTokens.coerceIn(128, 2048)
+        if (nextIndex == levelIndex && nextTemp == grammarTemp && nextMax == grammarMaxTokens) return
+        levelIndex = nextIndex
+        grammarTemp = nextTemp
+        grammarMaxTokens = nextMax
+        tempSeekBar.progress = (grammarTemp * 20.0).roundToInt().coerceIn(0, 30)
+        updateOptionLabel()
+        updateTempLabels()
+    }
+
     fun destroy() {
         destroyed = true
         handler.removeCallbacksAndMessages(null)
@@ -444,6 +531,7 @@ class EdithPopoverView(
     private fun showRefineTab() {
         showCefr = false
         refinePanel.visibility = VISIBLE
+        modeRowView.visibility = if (showMoreModes) VISIBLE else GONE
         cefrPanel.visibility = GONE
         stylePill(refineTab, true)
         stylePill(cefrTab, false)
@@ -552,7 +640,7 @@ class EdithPopoverView(
         writingResult = null
         ignored = HashSet()
         applied = HashSet()
-        lastCheckedText = ""
+        lastCheckedKey = ""
         handler.removeCallbacks(debounceRunnable)
         requestId += 1
         api.cancelActive()
@@ -561,6 +649,11 @@ class EdithPopoverView(
         statusLine.text = ""
         for ((id, btn) in modeButtons) stylePill(btn, id == mode)
         liveButton.visibility = if (mode == "grammar") VISIBLE else GONE
+        tempButton.visibility = if (mode == "grammar") VISIBLE else GONE
+        if (mode != "grammar") {
+            showTempRow = false
+            tempRow.visibility = GONE
+        }
         checkButton.text = if (mode == "grammar") "Check" else "Refine"
         updateOptionLabel()
         showRefineTab()
@@ -568,6 +661,38 @@ class EdithPopoverView(
             requestGrammar(workingText, force = true)
         }
         onOrbState(if (busy) OrbView.State.CHECKING else OrbView.State.IDLE, 0)
+    }
+
+    private fun toggleMoreModes() {
+        showMoreModes = !showMoreModes
+        tabsRow.visibility = if (showMoreModes) VISIBLE else GONE
+        modeRowView.visibility = if (showMoreModes && !showCefr) VISIBLE else GONE
+        moreToggle.text = if (showMoreModes) "Mini" else "More"
+        stylePill(moreToggle, showMoreModes)
+        if (!showMoreModes) {
+            if (showCefr) showRefineTab()
+            if (mode != "grammar") selectMode("grammar")
+        }
+    }
+
+    private fun formatTempChip(): String = "Temp · ${String.format(Locale.US, "%.2f", grammarTemp)}"
+
+    private fun updateTempLabels() {
+        tempButton.text = formatTempChip()
+        tempValueLabel.text = String.format(Locale.US, "%.2f", grammarTemp)
+        val active = showTempRow || grammarTemp > 0.0
+        tempButton.setTextColor(if (active) lime else muted)
+        tempButton.background = rounded(
+            if (active) Color.parseColor("#1AD4E57A") else bg,
+            if (active) Color.parseColor("#66D4E57A") else Color.parseColor("#22FFFFFF"),
+            8f
+        )
+    }
+
+    private fun toggleTempRow() {
+        showTempRow = !showTempRow
+        tempRow.visibility = if (showTempRow) VISIBLE else GONE
+        updateTempLabels()
     }
 
     private fun updateOptionLabel() {
@@ -582,6 +707,7 @@ class EdithPopoverView(
         if (mode == "grammar") {
             levelIndex = (levelIndex + 1) % levels.size
             updateOptionLabel()
+            onGrammarSettingsChanged?.invoke(levels[levelIndex], grammarTemp)
             if (workingText.isNotBlank()) requestGrammar(workingText, force = true)
         } else {
             styleIndex = (styleIndex + 1) % styles.size
@@ -639,7 +765,7 @@ class EdithPopoverView(
         writingResult = null
         ignored = HashSet()
         applied = HashSet()
-        lastCheckedText = ""
+        lastCheckedKey = ""
         resultBox.removeAllViews()
     }
 
@@ -702,7 +828,11 @@ class EdithPopoverView(
             showError("Grammar checks up to 2,000 characters.")
             return
         }
-        if (!force && text == lastCheckedText && grammarResult != null) return
+        val level = levels[levelIndex]
+        val temp = grammarTemp
+        val maxTok = grammarMaxTokens
+        val requestKey = "$level::$temp::$maxTok::$text"
+        if (!force && requestKey == lastCheckedKey && grammarResult != null) return
         val now = System.currentTimeMillis()
         if (now < api.cooldownUntil) {
             startCooldown(((api.cooldownUntil - now + 999) / 1000).toInt(), "Rate limited.")
@@ -713,14 +843,13 @@ class EdithPopoverView(
         requestId = id
         setBusy(true)
         onOrbState(OrbView.State.CHECKING, 0)
-        val level = levels[levelIndex]
         executor.execute {
             try {
-                val res = api.checkGrammar(text, level)
+                val res = api.checkGrammar(text, level, temp, maxTok)
                 handler.post {
                     if (destroyed || id != requestId) return@post
                     grammarResult = res
-                    lastCheckedText = text
+                    lastCheckedKey = requestKey
                     workingText = res.original
                     ignored = HashSet()
                     applied = HashSet()

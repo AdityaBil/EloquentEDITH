@@ -34,6 +34,7 @@ class EdithProcessTextActivity : Activity() {
             setBackgroundColor(Color.parseColor("#D90B0D10"))
         }
         val width = minOf(resources.displayMetrics.widthPixels - dp(24), dp(460)).coerceAtLeast(dp(280))
+        val prefs = OrbPrefs.load(this)
         val view = EdithPopoverView(
             context = this,
             api = client,
@@ -48,7 +49,10 @@ class EdithProcessTextActivity : Activity() {
                 if (readOnly) finish() else respond(text)
             },
             onDismiss = { if (!responded) finish() },
-            onOrbState = { _, _ -> }
+            onOrbState = { _, _ -> },
+            initialLevel = prefs.grammarLevel,
+            initialTemperature = prefs.grammarTemperature.toDouble(),
+            initialMaxTokens = prefs.grammarMaxTokens
         )
         view.setMaxHeight(resources.displayMetrics.heightPixels - dp(96))
         root.addView(

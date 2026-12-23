@@ -45,9 +45,12 @@ export const DEFAULT_ORB_CONFIG = {
   enabled: false,
   inAppOrb: false,
   sizeDp: 48,
-  opacity: 0.85,
-  snapEdge: "auto",
+  opacity: 0.9,
+  snapEdge: "free",
   liveAssist: false,
+  grammarLevel: "minimal",
+  grammarTemperature: 0.0,
+  grammarMaxTokens: 512,
   excludedPackages: DEFAULT_EXCLUDED_APPS.map((item) => item.pkg),
 };
 

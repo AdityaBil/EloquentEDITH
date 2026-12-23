@@ -87,9 +87,12 @@ public class EdithOrbPlugin: CAPPlugin, CAPBridgedPlugin {
             "enabled": false,
             "inAppOrb": false,
             "sizeDp": 48,
-            "opacity": 0.85,
-            "snapEdge": "auto",
-            "liveAssist": false
+            "opacity": 0.9,
+            "snapEdge": "free",
+            "liveAssist": false,
+            "grammarLevel": "minimal",
+            "grammarTemperature": 0.0,
+            "grammarMaxTokens": 512
         ])
     }
 

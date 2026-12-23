@@ -129,25 +129,34 @@ class EdithApiClient(baseUrl: String) {
     }
 
     @Throws(IOException::class)
-    fun checkGrammar(rawText: String, level: String = "minimal"): GrammarOutcome {
+    fun checkGrammar(
+        rawText: String,
+        level: String = "minimal",
+        temperature: Double = 0.0,
+        maxTokens: Int = 512
+    ): GrammarOutcome {
         val text = rawText.trim()
         val now = System.currentTimeMillis()
         if (now < cooldownUntil) {
             val wait = ((cooldownUntil - now + 999) / 1000).toInt().coerceAtLeast(1)
             throw ApiException(429, "Too many checks. Try again in ${wait}s.", wait)
         }
-        val key = "g::$level::$text"
+        val roundedTemp = Math.round(temperature.coerceIn(0.0, 1.5) * 100.0) / 100.0
+        val clampedMax = maxTokens.coerceIn(128, 2048)
+        val key = "g::$level::$roundedTemp::$clampedMax::$text"
         synchronized(cache) {
             val hit = cache[key] as? GrammarOutcome
             if (hit != null) return hit.copy(cached = true, latencySeconds = 0.0)
         }
 
-        val body = JSONObject()
+        val json = JSONObject()
             .put("text", text)
             .put("level", level)
-            .put("temperature", 0.0)
-            .toString()
-            .toRequestBody(jsonType)
+            .put("temperature", roundedTemp)
+        if (clampedMax != 512) {
+            json.put("max_tokens", clampedMax)
+        }
+        val body = json.toString().toRequestBody(jsonType)
         val request = Request.Builder().url(url("/api/grammar")).post(body).build()
         val call = client.newCall(request)
         activeCall?.cancel()

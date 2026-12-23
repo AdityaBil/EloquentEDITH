@@ -303,19 +303,51 @@ function MobileOrbSettings({
               <div className="mos-field">
                 <span className="mos-label">Snap edge</span>
                 <div className="mos-seg" role="group" aria-label="Snap edge">
-                  {["auto", "left", "right"].map((edge) => (
+                  {["free", "auto", "left", "right"].map((edge) => (
                     <button
                       key={edge}
                       type="button"
-                      className={config.snapEdge === edge ? "active" : ""}
-                      aria-pressed={config.snapEdge === edge}
+                      className={(config.snapEdge || "free") === edge ? "active" : ""}
+                      aria-pressed={(config.snapEdge || "free") === edge}
                       onClick={() => onChangeConfig({ snapEdge: edge })}
                     >
-                      {edge === "auto" ? "Auto" : edge === "left" ? "Left" : "Right"}
+                      {edge === "free" ? "Free" : edge === "auto" ? "Auto" : edge === "left" ? "Left" : "Right"}
                     </button>
                   ))}
                 </div>
               </div>
+            </div>
+
+            <div className="mos-grid">
+              <div className="mos-field">
+                <span className="mos-label">Default grammar level</span>
+                <div className="mos-seg" role="group" aria-label="Default grammar level">
+                  {["minimal", "smooth", "polite"].map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={(config.grammarLevel || "minimal") === lvl ? "active" : ""}
+                      aria-pressed={(config.grammarLevel || "minimal") === lvl}
+                      onClick={() => onChangeConfig({ grammarLevel: lvl })}
+                    >
+                      {lvl === "minimal" ? "Minimal" : lvl === "smooth" ? "Smooth" : "Polite"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="mos-opacity">
+                <span className="mos-label">
+                  Temperature <strong>{Number(config.grammarTemperature ?? 0).toFixed(2)}</strong>
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1.5"
+                  step="0.05"
+                  value={Number(config.grammarTemperature ?? 0)}
+                  onChange={(event) => onChangeConfig({ grammarTemperature: Number(event.target.value) })}
+                />
+              </label>
             </div>
 
             <label className="mos-opacity">

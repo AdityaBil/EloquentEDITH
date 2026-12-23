@@ -149,8 +149,8 @@ function InstallAppModal({ open, deferredPrompt, onInstalled, onClose, returnFoc
                 onChange={(event) => onToggleOrb(event.target.checked)}
               />
               <span>
-                <strong>Floating quick Orb (optional)</strong>
-                <small>Off by default. Loads only after you turn it on. Drag to snap to an edge, tap for quick modes and the offline CEFR book.</small>
+                <strong>Floating Quick Grammar Orb (optional)</strong>
+                <small>Off by default. Drag freely anywhere in the background; tap to open a mini grammar bar using your current level and temperature.</small>
               </span>
             </label>
           )}

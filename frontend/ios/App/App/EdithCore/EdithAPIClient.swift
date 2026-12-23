@@ -217,21 +217,32 @@ public final class EdithAPIClient {
 
     // MARK: - Grammar
 
-    public func checkGrammar(text rawText: String, level: String = "minimal") async throws -> EdithGrammarResponse {
+    public func checkGrammar(
+        text rawText: String,
+        level: String = "minimal",
+        temperature: Double = 0.0,
+        maxTokens: Int = 512
+    ) async throws -> EdithGrammarResponse {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw EdithAPIError.empty }
-        let key = "g|\(level)|\(text)"
+        let clampedTemp = (min(1.5, max(0.0, temperature)) * 100.0).rounded() / 100.0
+        let clampedMax = min(2048, max(128, maxTokens))
+        let key = "g|\(level)|\(clampedTemp)|\(clampedMax)|\(text)"
         let decoder = JSONDecoder()
         if let hit = cachedData(for: key), var response = try? decoder.decode(EdithGrammarResponse.self, from: hit) {
             response.cached = true
             response.latency_seconds = 0
             return response
         }
-        let data = try await post(path: "/api/grammar", body: [
+        var payload: [String: Any] = [
             "text": text,
             "level": level,
-            "temperature": 0.0
-        ])
+            "temperature": clampedTemp
+        ]
+        if clampedMax != 512 {
+            payload["max_tokens"] = clampedMax
+        }
+        let data = try await post(path: "/api/grammar", body: payload)
         var response = try decoder.decode(EdithGrammarResponse.self, from: data)
         response.cached = false
         store(data, for: key)
