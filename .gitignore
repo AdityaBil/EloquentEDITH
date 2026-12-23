@@ -15,6 +15,10 @@ env/
 frontend/node_modules/
 frontend/dist/
 
+# Desktop Electron dependencies and packaged installers
+desktop/node_modules/
+desktop/dist-release/
+
 # Capacitor native generated/synced output (never commit APK/AAB/IPA or signing secrets)
 frontend/android/.gradle/
 frontend/android/build/

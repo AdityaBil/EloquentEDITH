@@ -4,7 +4,7 @@ import Foundation
 public enum EdithConfig {
     public static let appGroup = "group.com.adityab.eloquentedith"
     public static let urlScheme = "eloquentedith"
-    public static let fallbackAPIBase = "https://eloquentedith-api.onrender.com"
+    public static let fallbackAPIBase = "https://eloquentedith.onrender.com"
 
     /// Public HTTPS FastAPI base URL. Override with the EDITH_API_BASE_URL build setting,
     /// an Info.plist key, or the App Group key "edith_api_base_url" (set by the app).

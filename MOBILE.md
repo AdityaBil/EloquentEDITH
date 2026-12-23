@@ -6,7 +6,7 @@ No React UI is duplicated. Provider keys stay on the FastAPI server.
 - App ID: `com.adityab.eloquentedith`
 - App name: `Eloquent Edith`
 - Android scheme: `https://localhost` · iOS scheme: `capacitor://localhost`
-- Native API base URL: `https://eloquentedith-api.onrender.com` (override per build, see below)
+- Native API base URL: `https://eloquentedith.onrender.com` (override per build, see below)
 
 ---
 
@@ -60,7 +60,7 @@ Override the public API URL at build time (never put an LLM key here):
 Backend CORS must include both native origins (already in `render.yaml` and `.env.example`):
 
 ```env
-FRONTEND_ORIGIN=https://eloquentedith-web.onrender.com,capacitor://localhost,https://localhost
+FRONTEND_ORIGIN=https://eloquentedith-1.onrender.com,capacitor://localhost,https://localhost
 ```
 
 Do **not** set `FRONTEND_ORIGIN=*`.

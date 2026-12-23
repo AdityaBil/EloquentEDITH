@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contractVersion": "1.1.0",
+  "appName": "Eloquent Edith",
+  "appId": "com.adityab.eloquentedith",
+  "urls": {
+    "defaultWebAppUrl": "https://eloquentedith-1.onrender.com",
+    "defaultApiBaseUrl": "https://eloquentedith.onrender.com",
+    "localApiBaseUrl": "http://127.0.0.1:8000",
+    "localWebAppUrl": "http://localhost:5173"
+  },
+  "endpoints": {
+    "health": {
+      "method": "GET",
+      "path": "/health",
+      "warmQuery": "?warm=1",
+      "response": {
+        "status": "ok",
+        "service": "c2-writing-assistant-api",
+        "engine": "cold | warming | ready"
+      }
+    },
+    "warmup": {
+      "method": "POST",
+      "path": "/api/warmup",
+      "response": {
+        "status": "ok",
+        "engine": "cold | warming | ready"
+      }
+    },
+    "config": {
+      "method": "GET",
+      "path": "/api/config"
+    },
+    "grammar": {
+      "method": "POST",
+      "path": "/api/grammar",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "maxChars": 2000,
+      "rateLimitPerMinute": 40
+    },
+    "generate": {
+      "method": "POST",
+      "path": "/api/generate",
+      "maxChars": 6000
+    }
+  },
+  "quickGrammar": {
+    "defaultLevel": "minimal",
+    "defaultTemperature": 0.0,
+    "minTemperature": 0.0,
+    "maxTemperature": 1.5,
+    "temperatureStep": 0.05,
+    "defaultMaxTokens": 512,
+    "minMaxTokens": 128,
+    "maxMaxTokens": 2048,
+    "levels": [
+      { "id": "minimal", "label": "Minimal", "hint": "Errors only" },
+      { "id": "smooth", "label": "Smooth", "hint": "Natural flow" },
+      { "id": "polite", "label": "Polite", "hint": "Friendly tone" }
+    ],
+    "categories": {
+      "spelling": { "label": "Spelling", "color": "#e07a6b" },
+      "grammar": { "label": "Grammar", "color": "#dfc29a" },
+      "punctuation": { "label": "Punctuation", "color": "#dfc29a" },
+      "phrasing": { "label": "Phrasing", "color": "#d4e57a" },
+      "clarity": { "label": "Clarity", "color": "#d4e57a" }
+    }
+  },
+  "coldStartResilience": {
+    "wakePingPath": "/health?warm=1",
+    "wakeTimeoutMs": 8000,
+    "requestTimeoutMs": 32000,
+    "coldStartSlowThresholdMs": 1800,
+    "maxRetries": 1,
+    "retryDelayMs": 1200,
+    "cacheMaxEntries": 25,
+    "cacheTtlMs": 120000,
+    "statusLabels": {
+      "idle": "Ready",
+      "waking": "Waking API…",
+      "polishing": "Polishing…",
+      "clean": "All clean",
+      "issues": "Fixes ready",
+      "cooldown": "Rate limited",
+      "offline": "Offline"
+    }
+  },
+  "theme": {
+    "bg": "#101316",
+    "panel": "#15191c",
+    "panelElevated": "#1b2024",
+    "panelDeep": "#12161a",
+    "line": "rgba(255, 255, 255, 0.08)",
+    "lineStrong": "rgba(212, 229, 122, 0.28)",
+    "ink": "#f1eee8",
+    "soft": "#c5cbc8",
+    "muted": "#96a09e",
+    "accent": "#d4e57a",
+    "accentDark": "#192012",
+    "warm": "#dfc29a",
+    "oxblood": "#8c2623",
+    "oxbloodDeep": "#5e1715",
+    "oxbloodSoft": "#c95d55",
+    "error": "#e07a6b",
+    "fontSerif": "\"Playfair Display\", Georgia, serif",
+    "fontSans": "\"DM Sans\", system-ui, -apple-system, sans-serif",
+    "fontMono": "\"DM Mono\", ui-monospace, \"SFMono-Regular\", monospace"
+  },
+  "desktop": {
+    "defaultHotkey": "CommandOrControl+Shift+E",
+    "orbSizePx": 52,
+    "miniBarWidthPx": 440,
+    "miniBarMaxHeightPx": 520,
+    "clipboardRestoreDelayMs": 420,
+    "defaultExcludedApps": {
+      "win32": [
+        "1password",
+        "bitwarden",
+        "keepass",
+        "keepassxc",
+        "lastpass",
+        "dashlane",
+        "nordpass",
+        "windowsterminal",
+        "powershell",
+        "pwsh",
+        "cmd",
+        "mintty"
+      ],
+      "darwin": [
+        "com.1password.1password",
+        "com.bitwarden.desktop",
+        "org.keepassxc.keepassxc",
+        "com.lastpass.LastPass",
+        "com.dashlane.Dashlane",
+        "com.apple.keychainaccess",
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.Warp-Stable"
+      ]
+    }
+  },
+  "ios": {
+    "appGroup": "group.com.adityab.eloquentedith",
+    "urlScheme": "eloquentedith",
+    "keyboardBundleSuffix": ".keyboard",
+    "shareBundleSuffix": ".share"
+  }
+}

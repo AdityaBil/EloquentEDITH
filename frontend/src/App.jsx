@@ -39,7 +39,14 @@ const MobileOrbSettings = lazy(() => import("./components/MobileOrbSettings"));
 
 // Native bridge (Capacitor) is imported dynamically only inside a native shell.
 function isNativeShell() {
-  return typeof window !== "undefined" && Boolean(window.Capacitor?.isNativePlatform?.());
+  return (
+    typeof window !== "undefined" &&
+    Boolean(window.Capacitor?.isNativePlatform?.() || window.edithAndroid || window.edithIOS)
+  );
+}
+
+function isDesktopShell() {
+  return typeof window !== "undefined" && Boolean(window.edithDesktop?.isDesktop);
 }
 
 const WEB_ORB_CONFIG = {
@@ -224,6 +231,8 @@ function App() {
   const [orbSettingsOpen, setOrbSettingsOpen] = useState(false);
   const [inAppOrbOn, setInAppOrbOn] = useState(false);
   const [orbStatus, setOrbStatus] = useState({ status: "idle", count: 0 });
+  const [isDesktopHost] = useState(isDesktopShell);
+  const [desktopOrbVisible, setDesktopOrbVisible] = useState(false);
 
   // Ephemeral in-memory cache only (zero localStorage/sessionStorage/IndexedDB)
   const generateCacheRef = useRef(new Map());
@@ -298,6 +307,30 @@ function App() {
     setInAppOrbOn(Boolean(next.inAppOrb) && platformNotAndroid(bridge));
   }, []);
 
+  // Desktop Electron host sync: hydrate orb visibility & push grammar setting updates
+  useEffect(() => {
+    if (!isDesktopHost || !window.edithDesktop) return undefined;
+    let active = true;
+    window.edithDesktop.getSettings().then((settings) => {
+      if (!active || !settings) return;
+      setDesktopOrbVisible(Boolean(settings.orbVisible));
+      if (["minimal", "smooth", "polite"].includes(settings.grammarLevel)) {
+        setGrammarLevel(settings.grammarLevel);
+      }
+      if (Number.isFinite(settings.grammarTemperature)) {
+        setGrammarTemperature(settings.grammarTemperature);
+      }
+    }).catch(() => {});
+    const unsub = window.edithDesktop.onSettingsChanged?.((settings) => {
+      if (!active || !settings) return;
+      setDesktopOrbVisible(Boolean(settings.orbVisible));
+    });
+    return () => {
+      active = false;
+      if (typeof unsub === "function") unsub();
+    };
+  }, [isDesktopHost]);
+
   const handleOrbTrigger = useCallback(async () => {
     const bridge = nativeBridgeRef.current;
     const grammarSnapshot = {
@@ -305,6 +338,20 @@ function App() {
       grammarTemperature: Number(grammarTemperature.toFixed(2)),
       grammarMaxTokens,
     };
+
+    if (isDesktopHost && window.edithDesktop) {
+      await window.edithDesktop.updateSettings(grammarSnapshot).catch(() => {});
+      const res = await window.edithDesktop.toggleOrb().catch(() => null);
+      if (res && typeof res.visible === "boolean") {
+        setDesktopOrbVisible(res.visible);
+      }
+      return;
+    }
+
+    if (bridge?.platform === "ios") {
+      setOrbSettingsOpen(true);
+      return;
+    }
 
     if (bridge?.platform === "android") {
       const active = Boolean(orbConfigRef.current?.enabled);
@@ -771,9 +818,15 @@ function App() {
 
   const isBusyWork = loading || isTypingFocused || isTabHidden;
   const isNative = Boolean(mobileInfo);
-  const showInstallBtn = !isNative && !installedStandalone && (isMobileDevice || Boolean(deferredPrompt));
-  const showOrb = inAppOrbOn && (isNative || Boolean(orbConfig?.inAppOrb));
-  const isOrbActive = mobileInfo?.platform === "android" ? Boolean(orbConfig?.enabled) : showOrb;
+  const isAnyNativeHost = isNative || isDesktopHost;
+  const showInstallBtn = !isAnyNativeHost && !installedStandalone;
+  // Hide redundant in-DOM .edith-orb-layer inside Desktop, Android, or iOS native hosts
+  const showOrb = !isAnyNativeHost && inAppOrbOn && Boolean(orbConfig?.inAppOrb);
+  const isOrbActive = isDesktopHost
+    ? desktopOrbVisible
+    : mobileInfo?.platform === "android"
+      ? Boolean(orbConfig?.enabled)
+      : showOrb;
   const orbSize = orbConfig?.sizeDp === 42 ? 42 : 48;
   const grammarLevelLabel = GRAMMAR_LEVELS.find((preset) => preset.id === grammarLevel)?.label || "Minimal";
 
@@ -978,7 +1031,7 @@ function App() {
                 aria-expanded={installOpen}
               >
                 <Download size={12} aria-hidden="true" />
-                <span>Install app</span>
+                <span>{isMobileDevice ? "Install app" : "Get System-Wide Orb"}</span>
               </button>
             )}
             <span className="live-pill"><span className="status-dot" /> private draft space</span>

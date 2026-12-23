@@ -1,0 +1,170 @@
+name: Build Cross-Platform Installers
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "shared/**"
+      - "desktop/**"
+      - "frontend/**"
+      - ".github/workflows/build-platforms.yml"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows Desktop (NSIS + Portable)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: |
+          if (Test-Path package-lock.json) { npm ci } else { npm install }
+
+      - name: Run desktop syntax checks and unit tests
+        working-directory: desktop
+        run: |
+          npm run check
+          npm test
+
+      - name: Smoke-test Windows UIA helper
+        shell: pwsh
+        run: |
+          $raw = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File desktop/src/native/win-uia.ps1 -Action inspect
+          $parsed = $raw | ConvertFrom-Json
+          if ($null -eq $parsed.appName -or $null -eq $parsed.isPassword -or $null -eq $parsed.selectedText) {
+            throw "Unexpected win-uia.ps1 JSON payload: $raw"
+          }
+
+      - name: Build Windows installers
+        working-directory: desktop
+        run: npm run build:win
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: eloquent-edith-windows
+          path: |
+            desktop/dist-release/*.exe
+            desktop/dist-release/*.blockmap
+          if-no-files-found: error
+
+  build-macos:
+    name: macOS Desktop (Universal DMG)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Run desktop syntax checks and unit tests
+        working-directory: desktop
+        run: |
+          npm run check
+          npm test
+
+      - name: Build macOS universal DMG and ZIP
+        working-directory: desktop
+        run: npm run build:mac
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: eloquent-edith-macos
+          path: |
+            desktop/dist-release/*.dmg
+            desktop/dist-release/*.zip
+            desktop/dist-release/*.blockmap
+          if-no-files-found: error
+
+  build-android:
+    name: Android App (Debug APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      VITE_API_BASE_URL: ${{ vars.EDITH_API_BASE_URL || 'https://eloquentedith.onrender.com' }}
+      EDITH_API_BASE_URL: ${{ vars.EDITH_API_BASE_URL || 'https://eloquentedith.onrender.com' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android API 36 platform and build-tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+          "${SDKMANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install frontend dependencies, build, and sync Android
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Verify web bundle and native shell
+        run: python3 scripts/verify-mobile.py
+
+      - name: Build Android debug APK
+        working-directory: frontend/android
+        run: |
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon -PEDITH_API_BASE_URL="${EDITH_API_BASE_URL}"
+          cp app/build/outputs/apk/debug/app-debug.apk "${{ github.workspace }}/eloquent-edith-android.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eloquent-edith-android
+          path: eloquent-edith-android.apk
+          if-no-files-found: error

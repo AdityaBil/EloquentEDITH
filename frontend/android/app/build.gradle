@@ -5,7 +5,7 @@ apply plugin: 'kotlin-android'
 // Override at build time with: ./gradlew assembleRelease -PEDITH_API_BASE_URL=https://your-api.example.com
 def edithApiBaseUrl = (project.findProperty("EDITH_API_BASE_URL")
         ?: System.getenv("VITE_API_BASE_URL")
-        ?: "https://eloquentedith-api.onrender.com").toString().replaceAll(/\/$/, "")
+        ?: "https://eloquentedith.onrender.com").toString().replaceAll(/\/$/, "")
 
 android {
     namespace = "com.adityab.eloquentedith"

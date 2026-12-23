@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Eloquent Edith — Desktop Settings</title>
+    <style>
+      :root {
+        --bg: #101316;
+        --panel: #15191c;
+        --line: rgba(255, 255, 255, 0.09);
+        --line-strong: rgba(212, 229, 122, 0.32);
+        --ink: #f1eee8;
+        --soft: #c5cbc8;
+        --muted: #96a09e;
+        --accent: #d4e57a;
+        --accent-dark: #192012;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 13px;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .sub {
+        margin: 0 0 18px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 12px;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin-bottom: 11px;
+      }
+      .field:last-child { margin-bottom: 0; }
+      label {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--soft);
+      }
+      input[type="text"],
+      select,
+      textarea {
+        width: 100%;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: #101316;
+        color: var(--ink);
+        padding: 8px 10px;
+        font: inherit;
+      }
+      textarea { min-height: 76px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+      }
+      .presets {
+        display: flex;
+        gap: 6px;
+        margin-top: 4px;
+      }
+      button {
+        border-radius: 8px;
+        padding: 7px 12px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid var(--line);
+        background: #1b2024;
+        color: var(--ink);
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-dark);
+      }
+      .status-line {
+        font-size: 12px;
+        color: var(--accent);
+        min-height: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Eloquent Edith Desktop</h1>
+    <p class="sub">System-wide Quick Grammar Orb settings. Zero draft text is ever persisted on disk.</p>
+
+    <div class="card">
+      <div class="field">
+        <label for="api-url">API Endpoint URL</label>
+        <input id="api-url" type="text" placeholder="https://eloquentedith.onrender.com" />
+        <div class="presets">
+          <button id="preset-render" type="button">Render Cloud</button>
+          <button id="preset-local" type="button">Local (127.0.0.1:8000)</button>
+          <button id="btn-test-api" type="button">Wake &amp; Ping</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="web-url">Full Studio Web URL</label>
+        <input id="web-url" type="text" placeholder="https://eloquentedith-1.onrender.com" />
+      </div>
+
+      <div class="field">
+        <label for="hotkey">Global Hotkey (Select &amp; Fix)</label>
+        <input id="hotkey" type="text" placeholder="CommandOrControl+Shift+E" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label class="checkbox-row">
+          <input id="launch-login" type="checkbox" />
+          <span>Launch Eloquent Edith at login</span>
+        </label>
+      </div>
+      <div class="field">
+        <label class="checkbox-row">
+          <input id="live-mode" type="checkbox" />
+          <span>Enable OS Accessibility text capture (Windows UIA / macOS Accessibility)</span>
+        </label>
+      </div>
+      <div class="row">
+        <span id="ax-status" style="font-size:12px;color:#96a09e;">Checking OS Accessibility…</span>
+        <button id="btn-ax-grant" type="button">Grant Accessibility</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label for="excluded-apps">Excluded Apps (one process name or macOS bundle ID per line)</label>
+        <textarea id="excluded-apps"></textarea>
+      </div>
+    </div>
+
+    <div class="row">
+      <span id="save-status" class="status-line"></span>
+      <button id="btn-save" class="primary" type="button">Save Settings</button>
+    </div>
+
+    <script src="./settings.js"></script>
+  </body>
+</html>

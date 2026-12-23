@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 os.environ["LLM_PROVIDER"] = "demo"
 os.environ["WARMUP_LLM_PING"] = "false"
-os.environ["FRONTEND_ORIGIN"] = "https://eloquentedith-web.onrender.com,capacitor://localhost,https://localhost"
+os.environ["FRONTEND_ORIGIN"] = "https://eloquentedith-1.onrender.com,capacitor://localhost,https://localhost"
 
 sys.path.insert(0, str(ROOT))
 try:
@@ -42,7 +42,7 @@ with TestClient(api.app) as client:
     check(body.get("status") == "ok" and body.get("engine") in {"cold", "warming", "ready"}, f"/health?warm=1 payload valid (engine={body.get('engine')})")
 
     for origin, label in (
-        ("https://eloquentedith-web.onrender.com", "web origin"),
+        ("https://eloquentedith-1.onrender.com", "web origin"),
         ("https://localhost", "Android Capacitor origin"),
         ("capacitor://localhost", "iOS Capacitor origin"),
     ):

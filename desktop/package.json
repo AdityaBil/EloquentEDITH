@@ -1,0 +1,79 @@
+{
+  "name": "eloquent-edith-desktop",
+  "version": "1.1.0",
+  "description": "System-wide Eloquent Edith Quick Grammar Orb for Windows and macOS",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "ELECTRON_ENABLE_LOGGING=1 electron .",
+    "test": "node --test test/contract-and-client.test.mjs",
+    "check": "node --check src/main/main.js && node --check src/main/osBridge.js && node --check src/main/settingsStore.js && node --check src/preload/orbPreload.js && node --check src/preload/studioPreload.js && node --check src/preload/settingsPreload.js && node --check src/renderer/orb.js && node --check src/renderer/settings.js",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.adityab.eloquentedith.desktop",
+    "productName": "Eloquent Edith",
+    "directories": {
+      "output": "dist-release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      {
+        "from": "../shared",
+        "to": "shared",
+        "filter": ["edith-orb-contract.json", "edith-orb-client.mjs"]
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "src/native",
+        "to": "native"
+      },
+      {
+        "from": "../shared",
+        "to": "shared",
+        "filter": ["edith-orb-contract.json", "edith-orb-client.mjs"]
+      },
+      {
+        "from": "assets",
+        "to": "assets",
+        "filter": ["icon.png"]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "target": [
+        { "target": "nsis", "arch": ["x64", "arm64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png",
+      "darkModeSupport": true,
+      "target": [
+        { "target": "dmg", "arch": ["universal"] },
+        { "target": "zip", "arch": ["universal"] }
+      ],
+      "extendInfo": {
+        "NSAccessibilityUsageDescription": "Eloquent Edith uses Accessibility permissions to read and replace selected text in other apps when you trigger the Quick Grammar Orb or global hotkey. No text is ever logged or stored on disk.",
+        "NSAppleEventsUsageDescription": "Eloquent Edith sends standard Copy (Cmd+C) and Paste (Cmd+V) keystrokes to capture and replace text in your active app when you invoke Quick Grammar."
+      }
+    }
+  }
+}

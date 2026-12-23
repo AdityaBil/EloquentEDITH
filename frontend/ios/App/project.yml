@@ -24,7 +24,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
     # Public HTTPS FastAPI URL. Never put LLM provider keys here.
-    EDITH_API_BASE_URL: "https://eloquentedith-api.onrender.com"
+    EDITH_API_BASE_URL: "https://eloquentedith.onrender.com"
 
 packages:
   CapApp-SPM:

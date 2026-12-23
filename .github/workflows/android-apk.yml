@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      VITE_API_BASE_URL: ${{ vars.EDITH_API_BASE_URL || 'https://eloquentedith-api.onrender.com' }}
-      EDITH_API_BASE_URL: ${{ vars.EDITH_API_BASE_URL || 'https://eloquentedith-api.onrender.com' }}
+      VITE_API_BASE_URL: ${{ vars.EDITH_API_BASE_URL || 'https://eloquentedith.onrender.com' }}
+      EDITH_API_BASE_URL: ${{ vars.EDITH_API_BASE_URL || 'https://eloquentedith.onrender.com' }}
 
     steps:
       - name: Checkout repository

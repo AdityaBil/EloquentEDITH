@@ -141,6 +141,15 @@ function InstallAppModal({ open, deferredPrompt, onInstalled, onClose, returnFoc
             <li><Check size={13} aria-hidden="true" /> Uninstall anytime in one tap from your home screen</li>
           </ul>
 
+          <div className="install-ios-steps" style={{ marginTop: "12px" }}>
+            <strong>Get System-Wide Orb (Windows / Mac / Android / iOS):</strong>
+            <ul style={{ margin: "6px 0 0", paddingLeft: "18px", fontSize: "12.5px", lineHeight: 1.55 }}>
+              <li><strong>Windows &amp; macOS:</strong> Floating always-on-top EE Orb + global hotkey (<code>Ctrl/Cmd+Shift+E</code>) in <code>desktop/</code>.</li>
+              <li><strong>Android:</strong> System-wide overlay Orb + Accessibility Live Assist &amp; <em>Refine with Eloquent Edith</em> selection action.</li>
+              <li><strong>iOS:</strong> Native Custom Keyboard Extension with EE Orb toolbar + Share Extension.</li>
+            </ul>
+          </div>
+
           {onToggleOrb && (
             <label className="install-orb-toggle">
               <input
@@ -163,7 +172,7 @@ function InstallAppModal({ open, deferredPrompt, onInstalled, onClose, returnFoc
                 <li>Scroll and choose <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
               </ol>
               <p className="install-note">
-                Note: iOS blocks floating overlays over other apps; the native iOS Keyboard Orb extension is planned for the App Store build.
+                iOS blocks floating overlays over other apps; install the native iOS companion app to enable the Eloquent Edith Custom Keyboard &amp; Share Extension.
               </p>
             </div>
           )}

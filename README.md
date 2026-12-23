@@ -101,7 +101,7 @@ The included `render.yaml` can create both services automatically:
    - `LLM_API_KEY`: *(Your secure API key)*
    - `LLM_MODEL`: `qwen/qwen3.8-27b` (or your preferred working model)
    - `ENABLE_API_DOCS`: `false`
-   - `FRONTEND_ORIGIN`: `https://eloquentedith-web.onrender.com,capacitor://localhost,https://localhost` (update web domain if Render assigns a different URL; never use `*`)
+   - `FRONTEND_ORIGIN`: `https://eloquentedith-1.onrender.com,capacitor://localhost,https://localhost` (update web domain if Render assigns a different URL; never use `*`)
 
 ### 2. Deploy the Frontend (Render Static Site)
 
@@ -113,7 +113,7 @@ The included `render.yaml` can create both services automatically:
    - **Build Command**: `npm ci && npm run build`
    - **Publish Directory**: `dist`
 4. Add the following **Environment Variable**:
-   - `VITE_API_BASE_URL`: `https://eloquentedith-api.onrender.com` (use the actual backend URL)
+   - `VITE_API_BASE_URL`: `https://eloquentedith.onrender.com` (use the actual backend URL)
 5. Deploy the static site.
 
 After both services are deployed, update the backend's `FRONTEND_ORIGIN` to the exact public frontend URL and redeploy the backend.

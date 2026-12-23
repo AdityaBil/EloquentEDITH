@@ -19,7 +19,7 @@ services:
       # Web (Render static site) + Capacitor native shells (Android https://localhost, iOS capacitor://localhost).
       # Never loosen this to "*"; add new origins explicitly.
       - key: FRONTEND_ORIGIN
-        value: https://eloquentedith-web.onrender.com,capacitor://localhost,https://localhost
+        value: https://eloquentedith-1.onrender.com,capacitor://localhost,https://localhost
 
   - type: web
     name: eloquentedith-web
@@ -28,6 +28,6 @@ services:
     staticPublishPath: frontend/dist
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://eloquentedith-api.onrender.com
+        value: https://eloquentedith.onrender.com
       - key: VITE_ANDROID_APK_URL
-        sync: false
+        value: https://github.com/AdityaBil/EloquentEDITH/releases/latest/download/eloquent-edith-android.apk
