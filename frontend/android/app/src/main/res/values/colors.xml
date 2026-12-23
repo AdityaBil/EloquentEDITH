@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#101316</color>
+    <color name="colorPrimaryDark">#101316</color>
+    <color name="colorAccent">#D4E57A</color>
+    <color name="edith_bg">#101316</color>
+    <color name="edith_surface">#15191C</color>
+    <color name="edith_elevated">#1B2024</color>
+    <color name="edith_ink">#F1EEE8</color>
+    <color name="edith_muted">#96A09E</color>
+    <color name="edith_lime">#D4E57A</color>
+    <color name="edith_lime_ink">#192012</color>
+    <color name="edith_gold">#DFC29A</color>
+    <color name="edith_oxblood">#8C2623</color>
+    <color name="edith_oxblood_light">#C95D55</color>
+    <color name="edith_error">#E07A6B</color>
+</resources>

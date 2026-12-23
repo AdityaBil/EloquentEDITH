@@ -1,0 +1,31 @@
+{
+  "appId": "com.adityab.eloquentedith",
+  "appName": "Eloquent Edith",
+  "webDir": "dist",
+  "backgroundColor": "#101316",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "hostname": "localhost"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#101316"
+  },
+  "ios": {
+    "backgroundColor": "#101316",
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 450,
+      "launchAutoHide": true,
+      "backgroundColor": "#101316",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_CROP",
+      "splashFullScreen": false,
+      "splashImmersive": false
+    }
+  }
+}

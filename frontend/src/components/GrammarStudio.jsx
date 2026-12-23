@@ -85,7 +85,7 @@ function formatLatency(result) {
   return `${ms}ms`;
 }
 
-function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHandoff }) {
+function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHandoff, onStatusChange }) {
   const [text, setText] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -121,7 +121,25 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
 
   const isCoolingDown = cooldownUntil !== null && cooldownRemaining > 0;
   const trimmedText = text.trim();
-  const paramsKey = `${temperature.toFixed(2)}::${maxTokens}`;
+  const orbStatus = loading
+    ? "checking"
+    : isCoolingDown
+      ? "cooldown"
+      : error
+        ? "offline"
+        : result
+          ? result.is_clean
+            ? "clean"
+            : "issues"
+          : "idle";
+  const orbIssueCount = result && !result.is_clean ? Math.max(1, result.changes?.length || 0) : 0;
+
+  // Report only counts/state upward (never draft text) for the floating Orb ring.
+  useEffect(() => {
+    if (typeof onStatusChange === "function") {
+      onStatusChange({ status: orbStatus, count: orbIssueCount });
+    }
+  }, [orbStatus, orbIssueCount, onStatusChange]);  const paramsKey = `${temperature.toFixed(2)}::${maxTokens}`;
   const customMaxTokens = maxTokens === 512 ? null : maxTokens;
 
   const clearScheduledAndInflight = useCallback(() => {

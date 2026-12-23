@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -11,6 +11,7 @@ import {
   Feather,
   Gauge,
   Menu,
+  Orbit as OrbitIcon,
   PenLine,
   RotateCcw,
   SlidersHorizontal,
@@ -27,12 +28,29 @@ import LiquidTitle from "./components/LiquidTitle";
 import { useVelocityTilt } from "./hooks/useVelocityTilt";
 import { useCardSpotlight } from "./hooks/useCardSpotlight";
 import { computeFallbackWordDiff } from "./utils/textDiff";
-import { API_BASE, startEngineWarmup } from "./utils/warmup";
+import { API_BASE, startEngineWarmup, warmEngineNow } from "./utils/warmup";
 
 // Code-split heavy optional surfaces so initial interactive paint stays ultra-fast
 const GrammarStudio = lazy(() => import("./components/GrammarStudio"));
 const LevelHierarchyModal = lazy(() => import("./components/LevelHierarchyModal"));
 const InstallAppModal = lazy(() => import("./components/InstallAppModal"));
+const EdithOrb = lazy(() => import("./components/EdithOrb"));
+const MobileOrbSettings = lazy(() => import("./components/MobileOrbSettings"));
+
+// Native bridge (Capacitor) is imported dynamically only inside a native shell.
+function isNativeShell() {
+  return typeof window !== "undefined" && Boolean(window.Capacitor?.isNativePlatform?.());
+}
+
+const WEB_ORB_CONFIG = {
+  enabled: false,
+  inAppOrb: false,
+  sizeDp: 48,
+  opacity: 0.85,
+  snapEdge: "auto",
+  liveAssist: false,
+  excludedPackages: [],
+};
 
 function getInitialMode() {
   if (typeof window === "undefined") return "enhance";
@@ -198,6 +216,11 @@ function App() {
   const [isTabHidden, setIsTabHidden] = useState(
     typeof document !== "undefined" ? document.hidden : false,
   );
+  const [mobileInfo, setMobileInfo] = useState(null); // { bridge, platform } when inside Capacitor
+  const [orbConfig, setOrbConfig] = useState(null);
+  const [orbSettingsOpen, setOrbSettingsOpen] = useState(false);
+  const [inAppOrbOn, setInAppOrbOn] = useState(false);
+  const [orbStatus, setOrbStatus] = useState({ status: "idle", count: 0 });
 
   // Ephemeral in-memory cache only (zero localStorage/sessionStorage/IndexedDB)
   const generateCacheRef = useRef(new Map());
@@ -206,6 +229,10 @@ function App() {
   const registerButtonRef = useRef(null);
   const bookButtonRef = useRef(null);
   const installBtnRef = useRef(null);
+  const orbSettingsBtnRef = useRef(null);
+  const nativeBridgeRef = useRef(null);
+  const orbConfigRef = useRef(null);
+  orbConfigRef.current = orbConfig;
   const tempControlRef = useRef(null);
   const tempSettleTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
@@ -234,16 +261,111 @@ function App() {
   // Reuse the priority boot warmup ping launched in main.jsx (zero duplicate requests)
   useEffect(() => {
     let active = true;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") warmEngineNow();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     startEngineWarmup().then((status) => {
       if (active) setApiStatus(status);
     });
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", onVisible);
       if (generateAbortRef.current) {
         generateAbortRef.current.abort();
         generateAbortRef.current = null;
       }
     };
+  }, []);
+
+  const applyOrbConfig = useCallback(async (patch) => {
+    const bridge = nativeBridgeRef.current;
+    const base = orbConfigRef.current || (bridge ? bridge.DEFAULT_ORB_CONFIG : WEB_ORB_CONFIG);
+    const next = { ...base, ...patch };
+    orbConfigRef.current = next;
+    setOrbConfig(next);
+    if (bridge) {
+      if (bridge.platform === "android") {
+        if (next.enabled) await bridge.startOrbService(next);
+        else await bridge.stopOrbService();
+      } else {
+        await bridge.updateOrbConfig(next);
+      }
+    }
+    setInAppOrbOn(Boolean(next.inAppOrb) && platformNotAndroid(bridge));
+  }, []);
+
+  // Native shell boot: load bridge + settings, read pending share text, resume warmup
+  useEffect(() => {
+    if (!isNativeShell()) return undefined;
+    let cancelled = false;
+    let resumeHandle = null;
+    let shareHandle = null;
+
+    (async () => {
+      let bridge;
+      try {
+        bridge = await import("./utils/nativeBridge");
+      } catch {
+        return;
+      }
+      if (cancelled) return;
+      nativeBridgeRef.current = bridge;
+      setMobileInfo({ bridge, platform: bridge.platform });
+
+      const stored = await bridge.getOrbConfig();
+      if (cancelled) return;
+      const merged = { ...bridge.DEFAULT_ORB_CONFIG, ...(stored || {}) };
+      orbConfigRef.current = merged;
+      setOrbConfig(merged);
+      if (bridge.platform === "ios") {
+        // In-app Orb is opt-out on iOS; it is the only floating option Apple allows.
+        if (merged.enabled && !merged.inAppOrb) {
+          const next = { ...merged, inAppOrb: true };
+          orbConfigRef.current = next;
+          setOrbConfig(next);
+          setInAppOrbOn(true);
+        } else {
+          setInAppOrbOn(Boolean(merged.inAppOrb));
+        }
+      } else {
+        setInAppOrbOn(false);
+      }
+
+      warmEngineNow();
+
+      const takePending = async () => {
+        const res = await bridge.getPendingSharedText();
+        const shared = (res?.text || "").trim();
+        if (shared) {
+          handoffToMode("enhance", shared.slice(0, 6000));
+          warmEngineNow();
+        }
+      };
+      await takePending();
+      shareHandle = await bridge.onSharedText((sharedText) => {
+        const shared = (sharedText || "").trim();
+        if (shared) handoffToMode("enhance", shared.slice(0, 6000));
+      });
+      resumeHandle = await bridge.onAppResume(() => {
+        warmEngineNow();
+        takePending();
+      });
+      bridge.hideSplashScreen?.();
+    })();
+
+    return () => {
+      cancelled = true;
+      resumeHandle?.remove?.();
+      shareHandle?.remove?.();
+    };
+  }, []);
+
+  const handleGrammarStatus = useCallback((next) => {
+    setOrbStatus({
+      status: next?.status || "idle",
+      count: Number(next?.count) || 0,
+    });
   }, []);
 
   // Capture Android/Chrome install prompt passively (zero bytes downloaded until user confirms)
@@ -364,6 +486,7 @@ function App() {
     setRegisterOpen(false);
     setView("result");
     setSynonymCopied(null);
+    setOrbStatus({ status: "idle", count: 0 });
   }
 
   function handoffToMode(nextMode, nextText) {
@@ -381,6 +504,7 @@ function App() {
     setRegisterOpen(false);
     setView("result");
     setSynonymCopied(null);
+    setOrbStatus({ status: "idle", count: 0 });
   }
 
   function applyExample(example) {
@@ -419,6 +543,7 @@ function App() {
     setError("");
     setResult(null);
     setCopied(false);
+    setOrbStatus({ status: "checking", count: 0 });
     try {
       const response = await fetch(`${API_BASE}/api/generate`, {
         method: "POST",
@@ -443,9 +568,11 @@ function App() {
       }
       setResult(data);
       setResultVersion((version) => version + 1);
+      setOrbStatus({ status: "clean", count: 0 });
     } catch (requestError) {
       if (requestError && requestError.name === "AbortError") return;
       setError(requestError.message || "Could not reach the writing engine.");
+      setOrbStatus({ status: "offline", count: 0 });
     } finally {
       if (generateAbortRef.current === controller) {
         generateAbortRef.current = null;
@@ -550,7 +677,10 @@ function App() {
   }, [mode]);
 
   const isBusyWork = loading || isTypingFocused || isTabHidden;
-  const showInstallBtn = !installedStandalone && (isMobileDevice || Boolean(deferredPrompt));
+  const isNative = Boolean(mobileInfo);
+  const showInstallBtn = !isNative && !installedStandalone && (isMobileDevice || Boolean(deferredPrompt));
+  const showOrb = inAppOrbOn && (isNative || Boolean(orbConfig?.inAppOrb));
+  const orbSize = orbConfig?.sizeDp === 42 ? 42 : 48;
 
   return (
     <div
@@ -730,6 +860,19 @@ function App() {
             <span className="colophon-rule" />
           </div>
           <div className="topbar-right">
+            {isNative && (
+              <button
+                ref={orbSettingsBtnRef}
+                type="button"
+                className="install-chip orb-settings-chip"
+                onClick={() => setOrbSettingsOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={orbSettingsOpen}
+              >
+                <OrbitIcon size={12} aria-hidden="true" />
+                <span>Orb</span>
+              </button>
+            )}
             {showInstallBtn && (
               <button
                 ref={installBtnRef}
@@ -837,6 +980,7 @@ function App() {
                   maxTokens={grammarMaxTokens}
                   apiBase={API_BASE}
                   onHandoff={handoffToMode}
+                  onStatusChange={handleGrammarStatus}
                 />
               </Suspense>
             ) : (
@@ -1084,11 +1228,59 @@ function App() {
             }}
             onClose={() => setInstallOpen(false)}
             returnFocusRef={installBtnRef}
+            orbEnabled={Boolean(orbConfig?.inAppOrb)}
+            onToggleOrb={(nextEnabled) => applyOrbConfig({ inAppOrb: nextEnabled })}
           />
         )}
       </Suspense>
+      {showOrb && (
+        <Suspense fallback={null}>
+          <EdithOrb
+            enabled={showOrb}
+            size={orbSize}
+            status={orbStatus.status}
+            issueCount={orbStatus.count}
+            platform={mobileInfo?.platform || "web"}
+            onSelectMode={(nextMode) => handoffToMode(nextMode)}
+            onOpenBook={() => setBookOpen(true)}
+            onOpenSettings={
+              isNative
+                ? () => setOrbSettingsOpen(true)
+                : () => {
+                    setBookOpen(false);
+                    applyOrbConfig({ inAppOrb: false });
+                  }
+            }
+            onHide={() => {
+              if (mobileInfo?.platform === "ios") applyOrbConfig({ inAppOrb: false, enabled: false });
+              else if (isNative) applyOrbConfig({ inAppOrb: false });
+              else applyOrbConfig({ inAppOrb: false });
+            }}
+          />
+        </Suspense>
+      )}
+      {isNative && (
+        <Suspense fallback={null}>
+          {orbSettingsOpen && (
+            <MobileOrbSettings
+              open={orbSettingsOpen}
+              onClose={() => setOrbSettingsOpen(false)}
+              bridge={mobileInfo.bridge}
+              platform={mobileInfo.platform}
+              config={orbConfig || mobileInfo.bridge.DEFAULT_ORB_CONFIG}
+              onChangeConfig={applyOrbConfig}
+              apiBase={API_BASE}
+              returnFocusRef={orbSettingsBtnRef}
+            />
+          )}
+        </Suspense>
+      )}
     </div>
   );
+}
+
+function platformNotAndroid(bridge) {
+  return !bridge || bridge.platform !== "android";
 }
 
 export default App;

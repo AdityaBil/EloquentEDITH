@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Eloquent Edith</string>
+    <string name="title_activity_main">Eloquent Edith</string>
+    <string name="package_name">com.adityab.eloquentedith</string>
+    <string name="custom_url_scheme">com.adityab.eloquentedith</string>
+    <string name="process_text_label">Refine with Eloquent Edith</string>
+    <string name="accessibility_service_label">Eloquent Edith Live Assist</string>
+    <string name="tile_label">Edith Orb</string>
+    <string name="orb_channel_name">Eloquent Edith Orb</string>
+    <string name="orb_channel_description">Quiet status for the floating Orb. No draft text is shown.</string>
+    <string name="accessibility_service_description">Optional Live Assist. When you turn this on, Eloquent Edith can read the text in the field you are typing in, after a short pause or when Live check is on, and send it over HTTPS to the Eloquent Edith API for grammar and style fixes. It can replace the fixed text for you. Password fields, one-time codes, payment card fields, and selected apps are always skipped. No text is stored on the phone. Off by default.</string>
+</resources>

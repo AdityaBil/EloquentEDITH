@@ -1,0 +1,114 @@
+# XcodeGen specification for Eloquent Edith (App + Keyboard Extension + Share Extension).
+# Run this on macOS before opening Xcode:
+#   cd frontend && npm run build && npx cap sync ios
+#   cd ios/App && xcodegen generate && open App.xcodeproj
+#
+# Requires XcodeGen (https://github.com/yonaskolb/XcodeGen): brew install xcodegen
+# The generated App.xcodeproj supersedes the plain Capacitor template project.
+
+name: App
+options:
+  bundleIdPrefix: com.adityab.eloquentedith
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    # Public HTTPS FastAPI URL. Never put LLM provider keys here.
+    EDITH_API_BASE_URL: "https://eloquentedith-api.onrender.com"
+
+packages:
+  CapApp-SPM:
+    path: CapApp-SPM
+
+targets:
+  App:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - "public"
+          - "Info.plist"
+          - "App.entitlements"
+          - "EdithCore/cefr_lexicon.json"
+      - path: App/public
+        type: folder
+        buildPhase: resources
+      - path: App/EdithCore/cefr_lexicon.json
+        buildPhase: resources
+    dependencies:
+      - package: CapApp-SPM
+        product: CapApp-SPM
+      - target: EdithKeyboard
+        embed: true
+      - target: EdithShareExtension
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.adityab.eloquentedith
+        PRODUCT_NAME: App
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: "NO"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+
+  EdithKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: EdithKeyboard
+        excludes:
+          - "Info.plist"
+          - "EdithKeyboard.entitlements"
+      - path: App/EdithCore
+        excludes:
+          - "cefr_lexicon.json"
+      - path: App/EdithCore/cefr_lexicon.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.adityab.eloquentedith.keyboard
+        PRODUCT_NAME: EdithKeyboard
+        INFOPLIST_FILE: EdithKeyboard/Info.plist
+        CODE_SIGN_ENTITLEMENTS: EdithKeyboard/EdithKeyboard.entitlements
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
+  EdithShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: EdithShareExtension
+        excludes:
+          - "Info.plist"
+          - "EdithShareExtension.entitlements"
+          - "cefr_lexicon.json"
+      - path: App/EdithCore
+        excludes:
+          - "cefr_lexicon.json"
+      - path: App/EdithCore/cefr_lexicon.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.adityab.eloquentedith.share
+        PRODUCT_NAME: EdithShareExtension
+        INFOPLIST_FILE: EdithShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: EdithShareExtension/EdithShareExtension.entitlements
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"

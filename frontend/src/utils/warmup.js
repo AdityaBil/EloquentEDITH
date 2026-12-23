@@ -27,14 +27,16 @@ function ensureApiPreconnect() {
 
 let bootPromise = null;
 let bootResult = null; // "ready" | "offline" | null
+let lastWarmAt = 0;
+const WARM_DEDUPE_MS = 12000;
 
-export function startEngineWarmup() {
-  if (bootPromise) return bootPromise;
+function fireHealthWarmup() {
   if (typeof window === "undefined" || typeof fetch !== "function") {
     return Promise.resolve("offline");
   }
   ensureApiPreconnect();
-  bootPromise = fetch(`${API_BASE}/health?warm=1`, {
+  lastWarmAt = Date.now();
+  const request = fetch(`${API_BASE}/health?warm=1`, {
     method: "GET",
     priority: "high",
     keepalive: true,
@@ -54,6 +56,28 @@ export function startEngineWarmup() {
       bootResult = "offline";
       return "offline";
     });
+  return request;
+}
+
+export function startEngineWarmup() {
+  if (bootPromise) return bootPromise;
+  if (typeof window === "undefined" || typeof fetch !== "function") {
+    return Promise.resolve("offline");
+  }
+  bootPromise = fireHealthWarmup();
+  return bootPromise;
+}
+
+/**
+ * Re-fire GET /health?warm=1 on native app start/resume, Orb open, or keyboard
+ * appearance. Deduplicated inside a short window so rapid resumes stay cheap.
+ */
+export function warmEngineNow() {
+  if (typeof window === "undefined" || typeof fetch !== "function") {
+    return Promise.resolve("offline");
+  }
+  if (Date.now() - lastWarmAt < WARM_DEDUPE_MS && bootPromise) return bootPromise;
+  bootPromise = fireHealthWarmup();
   return bootPromise;
 }
 

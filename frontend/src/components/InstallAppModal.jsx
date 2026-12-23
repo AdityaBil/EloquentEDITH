@@ -31,7 +31,7 @@ function sendCacheShellMessage() {
  * Zero bytes are downloaded, cached, or precached until the user explicitly
  * taps "Confirm & Install".
  */
-function InstallAppModal({ open, deferredPrompt, onInstalled, onClose, returnFocusRef }) {
+function InstallAppModal({ open, deferredPrompt, onInstalled, onClose, returnFocusRef, orbEnabled = false, onToggleOrb }) {
   const [stage, setStage] = useState("confirm"); // "confirm" | "installing" | "done" | "ios-guide"
   const [cacheNote, setCacheNote] = useState("");
   const dialogRef = useRef(null);
@@ -140,6 +140,20 @@ function InstallAppModal({ open, deferredPrompt, onInstalled, onClose, returnFoc
             <li><Check size={13} aria-hidden="true" /> Instant LLM engine warmup on every launch</li>
             <li><Check size={13} aria-hidden="true" /> Uninstall anytime in one tap from your home screen</li>
           </ul>
+
+          {onToggleOrb && (
+            <label className="install-orb-toggle">
+              <input
+                type="checkbox"
+                checked={Boolean(orbEnabled)}
+                onChange={(event) => onToggleOrb(event.target.checked)}
+              />
+              <span>
+                <strong>Floating quick Orb (optional)</strong>
+                <small>Off by default. Loads only after you turn it on. Drag to snap to an edge, tap for quick modes and the offline CEFR book.</small>
+              </span>
+            </label>
+          )}
 
           {stage === "ios-guide" && (
             <div className="install-ios-steps">

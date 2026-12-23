@@ -101,7 +101,7 @@ The included `render.yaml` can create both services automatically:
    - `LLM_API_KEY`: *(Your secure API key)*
    - `LLM_MODEL`: `qwen/qwen3.8-27b` (or your preferred working model)
    - `ENABLE_API_DOCS`: `false`
-   - `FRONTEND_ORIGIN`: `https://eloquentedith-web.onrender.com` (update if Render assigns a different URL)
+   - `FRONTEND_ORIGIN`: `https://eloquentedith-web.onrender.com,capacitor://localhost,https://localhost` (update web domain if Render assigns a different URL; never use `*`)
 
 ### 2. Deploy the Frontend (Render Static Site)
 
@@ -125,6 +125,18 @@ After both services are deployed, update the backend's `FRONTEND_ORIGIN` to the 
 - `.env` files are included in `.gitignore` to prevent committing sensitive API keys.
 - **Never expose `LLM_API_KEY` to the frontend JavaScript.** It must remain securely in the backend.
 - **Configure CORS properly**: Set the `FRONTEND_ORIGIN` environment variable in production so the API only accepts requests from your deployed frontend domain.
+
+---
+
+## 📱 Native Android & iOS App (Capacitor)
+
+Eloquent Edith also ships as a native installable app with a Grammarly-style Orb:
+
+- **Android:** floating Orb overlay (Kotlin foreground service + `SYSTEM_ALERT_WINDOW`), selection action (`Refine with Eloquent Edith`), Share receiver, Quick Settings tile, optional opt-in Accessibility Live Assist with hard password/OTP/card exclusions, and a manual-paste popover that works with Accessibility OFF.
+- **iOS:** custom keyboard extension with the glowing Orb in the top bar, Share Extension, and App Intents for Siri / Action Button / Back Tap. Apple does not allow overlays over other apps, so the Orb lives in the keyboard and in-app.
+- **Privacy:** zero draft persistence on every platform. Only non-sensitive Orb settings are stored. Provider keys stay on the FastAPI server.
+
+Full build, signing, store-compliance, and device-test steps live in [MOBILE.md](MOBILE.md).
 
 ---
 

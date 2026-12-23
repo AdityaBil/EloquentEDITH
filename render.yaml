@@ -16,8 +16,10 @@ services:
         sync: false
       - key: ENABLE_API_DOCS
         value: "false"
+      # Web (Render static site) + Capacitor native shells (Android https://localhost, iOS capacitor://localhost).
+      # Never loosen this to "*"; add new origins explicitly.
       - key: FRONTEND_ORIGIN
-        value: https://eloquentedith-web.onrender.com
+        value: https://eloquentedith-web.onrender.com,capacitor://localhost,https://localhost
 
   - type: web
     name: eloquentedith-web
@@ -27,3 +29,5 @@ services:
     envVars:
       - key: VITE_API_BASE_URL
         value: https://eloquentedith-api.onrender.com
+      - key: VITE_ANDROID_APK_URL
+        sync: false

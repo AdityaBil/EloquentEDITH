@@ -15,6 +15,32 @@ env/
 frontend/node_modules/
 frontend/dist/
 
+# Capacitor native generated/synced output (never commit APK/AAB/IPA or signing secrets)
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/local.properties
+frontend/android/capacitor-cordova-android-plugins/build/
+frontend/android/app/src/main/assets/public/
+frontend/android/app/src/main/assets/capacitor.config.json
+frontend/android/app/src/main/assets/capacitor.plugins.json
+frontend/ios/App/App/public/
+frontend/ios/App/App/capacitor.config.json
+frontend/ios/App/build/
+frontend/ios/App/DerivedData/
+frontend/ios/App/Pods/
+frontend/ios/App/*.xcworkspace/xcuserdata/
+frontend/ios/App/App.xcodeproj/xcuserdata/
+frontend/ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
+frontend/ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+*.xcuserstate
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+GoogleService-Info.plist
+key.properties
+
 # Python Cache & Bytecode
 __pycache__/
 *.py[cod]
