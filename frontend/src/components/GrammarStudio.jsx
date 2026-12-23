@@ -6,11 +6,11 @@ import {
   CheckCheck,
   Clipboard,
   PenLine,
-  RefreshCw,
   RotateCcw,
   Sparkles,
   X,
 } from "lucide-react";
+import AnimatedCheck from "./AnimatedCheck";
 import {
   applySingleChange,
   buildHighlightedSegments,
@@ -24,9 +24,18 @@ const MIN_AUTO_CHECK_CHARS = 3;
 const CLIENT_CACHE_MAX = 50;
 
 const SAMPLES = [
-  "i didnt recieve the file yet, can u send it again",
-  "She don't know where is the meeting room at",
-  "Thanks for the help, I really appreciate it!",
+  {
+    label: "Typo & casual",
+    text: "i didnt recieve the file yet, can u send it again",
+  },
+  {
+    label: "Word order",
+    text: "She don't know where is the meeting room at",
+  },
+  {
+    label: "Already clean",
+    text: "Thanks for the help, I really appreciate it!",
+  },
 ];
 
 const CATEGORY_LABELS = {
@@ -85,6 +94,9 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
   const [copied, setCopied] = useState(false);
   const [cooldownUntil, setCooldownUntil] = useState(null);
   const [cooldownRemaining, setCooldownRemaining] = useState(0);
+  const [dismissingKeys, setDismissingKeys] = useState(() => new Set());
+  const [pulsingKey, setPulsingKey] = useState(null);
+  const [resultVersion, setResultVersion] = useState(0);
 
   // Ephemeral in-memory LRU cache only (zero localStorage/sessionStorage/IndexedDB)
   const cacheRef = useRef(new Map());
@@ -100,6 +112,10 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
   const prevParamsKeyRef = useRef(`${temperature.toFixed(2)}::${maxTokens}`);
   const issueCardRefs = useRef(new Map());
   const textareaRef = useRef(null);
+  const dismissTimersRef = useRef(new Map());
+  const pulseTimerRef = useRef(null);
+  const latestRef = useRef({ result, text });
+  latestRef.current = { result, text };
 
   const isCoolingDown = cooldownUntil !== null && cooldownRemaining > 0;
   const trimmedText = text.trim();
@@ -179,6 +195,9 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
           cached: true,
           latency_seconds: 0,
         });
+        setResultVersion((version) => version + 1);
+        setDismissingKeys(new Set());
+        setPulsingKey(null);
         return;
       }
 
@@ -233,6 +252,9 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
         writeCache(cacheKey, taggedResult);
         lastCheckedKeyRef.current = cacheKey;
         setResult(taggedResult);
+        setResultVersion((version) => version + 1);
+        setDismissingKeys(new Set());
+        setPulsingKey(null);
         setSelectedKey(null);
         setError("");
       } catch (err) {
@@ -347,6 +369,11 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+      dismissTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      dismissTimersRef.current.clear();
     };
   }, [clearScheduledAndInflight]);
 
@@ -429,6 +456,41 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
       setCopied(false);
       copyTimerRef.current = null;
     }, 1600);
+  }, []);
+
+  const runWithCollapse = useCallback((key, action, { safeOnStale = false } = {}) => {
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reduceMotion || dismissTimersRef.current.has(key)) {
+      action();
+      return;
+    }
+
+    const snapshot = latestRef.current;
+    setDismissingKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+
+    const timer = window.setTimeout(() => {
+      dismissTimersRef.current.delete(key);
+      setDismissingKeys((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      const isStale =
+        latestRef.current.result !== snapshot.result || latestRef.current.text !== snapshot.text;
+      if (safeOnStale || !isStale) {
+        action();
+      }
+    }, 180);
+    dismissTimersRef.current.set(key, timer);
   }, []);
 
   const handleApplyOne = useCallback(
@@ -542,10 +604,24 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
   };
 
   const handleSelectSpan = (key) => {
-    setSelectedKey((prev) => (prev === key ? null : key));
+    const nextSelected = selectedKey === key ? null : key;
+    setSelectedKey(nextSelected);
+    if (nextSelected) {
+      setPulsingKey(key);
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+      pulseTimerRef.current = window.setTimeout(() => {
+        setPulsingKey(null);
+        pulseTimerRef.current = null;
+      }, 620);
+    }
     const card = issueCardRefs.current.get(key);
     if (card && typeof card.scrollIntoView === "function") {
-      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      card.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
     }
   };
 
@@ -660,8 +736,13 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
             <div className="example-row">
               <span>Try</span>
               {SAMPLES.map((sample) => (
-                <button type="button" key={sample} onClick={() => handleSampleClick(sample)}>
-                  {sample.length > 34 ? `${sample.slice(0, 34)}…` : sample}
+                <button
+                  type="button"
+                  key={sample.label}
+                  onClick={() => handleSampleClick(sample.text)}
+                  title={sample.text}
+                >
+                  {sample.label}
                 </button>
               ))}
             </div>
@@ -731,16 +812,21 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
               {trimmedText && (
                 <button
                   type="button"
-                  className="fix-copy-button"
+                  className={`fix-copy-button ${copied ? "is-copied" : ""}`}
                   onClick={handleFixAndCopy}
                   title="Accept fixes and copy (Ctrl/Cmd + Shift + C)"
                 >
-                  {copied ? <Check size={13} /> : <Clipboard size={13} />}
+                  {copied ? <AnimatedCheck size={14} /> : <Clipboard size={13} />}
                   <span>{copied ? "Copied!" : canAcceptOrFix ? "Fix & Copy" : "Copy"}</span>
                 </button>
               )}
             </div>
           </div>
+
+          <span
+            className={`grammar-recheck-bar ${loading ? "active" : ""}`}
+            aria-hidden="true"
+          />
 
           <div className="grammar-result-content">
             {!result && !loading && (
@@ -756,17 +842,22 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
             )}
 
             {loading && !result && (
-              <div className="loading-state grammar-loading-state">
-                <RefreshCw className="spin" size={20} />
+              <div className="loading-state grammar-loading-state" role="status">
+                <div className="grammar-skeleton" aria-hidden="true">
+                  <span className="skeleton-line" style={{ width: "42%" }} />
+                  <span className="skeleton-line skeleton-serif-line" style={{ width: "94%" }} />
+                  <span className="skeleton-line skeleton-serif-line" style={{ width: "82%" }} />
+                  <span className="skeleton-line skeleton-serif-line" style={{ width: "58%" }} />
+                </div>
                 <strong>Checking spelling &amp; grammar…</strong>
                 <span>Keeping your natural voice intact</span>
               </div>
             )}
 
             {result && !showFallbackDiff && isCleanView && (
-              <div className="grammar-clean-state">
+              <div className="grammar-clean-state" key={`clean-${resultVersion}`}>
                 <div className="clean-badge">
-                  <CheckCheck size={18} />
+                  <AnimatedCheck size={20} />
                   <span>Clean — ready to send</span>
                 </div>
                 <p className="clean-meta">
@@ -864,22 +955,28 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
                 </div>
 
                 <div className="grammar-issue-list" aria-label="Suggested fixes">
-                  {orderedActiveIssues.map((item) => {
+                  {orderedActiveIssues.map((item, orderIndex) => {
                     const isSelected = selectedKey === item.key;
                     const category = item.change.category || "grammar";
                     const canApplyDirectly =
                       item.change.original && text.includes(item.change.original);
+                    const isDismissing = dismissingKeys.has(item.key);
                     return (
                       <article
-                        key={item.key}
+                        key={`${resultVersion}:${item.key}`}
                         ref={(node) => {
                           if (node) issueCardRefs.current.set(item.key, node);
                           else issueCardRefs.current.delete(item.key);
                         }}
+                        style={{ "--issue-index": orderIndex }}
                         className={`grammar-issue-card grammar-issue-${category} ${
                           isSelected ? "selected" : ""
+                        } ${pulsingKey === item.key ? "pulsing" : ""} ${
+                          isDismissing ? "is-dismissing" : ""
                         }`}
-                        onClick={() => setSelectedKey(item.key)}
+                        onClick={() => {
+                          if (!isDismissing) setSelectedKey(item.key);
+                        }}
                       >
                         <div className="issue-card-top">
                           <span className={`issue-cat-pill cat-pill-${category}`}>
@@ -890,9 +987,10 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
                               <button
                                 type="button"
                                 className="issue-apply-btn"
+                                disabled={isDismissing}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  handleApplyOne(item);
+                                  runWithCollapse(item.key, () => handleApplyOne(item));
                                 }}
                               >
                                 Apply
@@ -901,9 +999,10 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
                               <button
                                 type="button"
                                 className="issue-apply-btn"
+                                disabled={isDismissing}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  handleAcceptAll();
+                                  runWithCollapse(item.key, () => handleAcceptAll());
                                 }}
                               >
                                 Apply all
@@ -912,9 +1011,12 @@ function GrammarStudio({ level, temperature = 0, maxTokens = 512, apiBase, onHan
                             <button
                               type="button"
                               className="issue-ignore-btn"
+                              disabled={isDismissing}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                handleIgnore(item.key);
+                                runWithCollapse(item.key, () => handleIgnore(item.key), {
+                                  safeOnStale: true,
+                                });
                               }}
                             >
                               Ignore
