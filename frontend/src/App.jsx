@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Clipboard,
   Copy,
+  Download,
   Feather,
   Gauge,
   Menu,
@@ -17,19 +18,41 @@ import {
   WandSparkles,
   X,
 } from "lucide-react";
-import GrammarStudio from "./components/GrammarStudio";
 import FormattedNotes from "./components/FormattedNotes";
 import AnimatedCheck from "./components/AnimatedCheck";
 import EditorialBackdrop from "./components/EditorialBackdrop";
 import MagneticButton from "./components/MagneticButton";
 import VintageBook from "./components/VintageBook";
-import LevelHierarchyModal from "./components/LevelHierarchyModal";
 import LiquidTitle from "./components/LiquidTitle";
 import { useVelocityTilt } from "./hooks/useVelocityTilt";
 import { useCardSpotlight } from "./hooks/useCardSpotlight";
 import { computeFallbackWordDiff } from "./utils/textDiff";
+import { API_BASE, startEngineWarmup } from "./utils/warmup";
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+// Code-split heavy optional surfaces so initial interactive paint stays ultra-fast
+const GrammarStudio = lazy(() => import("./components/GrammarStudio"));
+const LevelHierarchyModal = lazy(() => import("./components/LevelHierarchyModal"));
+const InstallAppModal = lazy(() => import("./components/InstallAppModal"));
+
+function getInitialMode() {
+  if (typeof window === "undefined") return "enhance";
+  const param = new URLSearchParams(window.location.search).get("mode");
+  return ["enhance", "synonyms", "polish", "grammar"].includes(param) ? param : "enhance";
+}
+
+function isStandaloneMode() {
+  if (typeof window === "undefined") return false;
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    window.navigator?.standalone === true
+  );
+}
+
+function isLikelyMobileDevice() {
+  if (typeof window === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return /Android|iPhone|iPad|iPod/i.test(ua) || Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+}
 
 const MODES = {
   enhance: {
@@ -146,7 +169,7 @@ async function copyText(value) {
 }
 
 function App() {
-  const [mode, setMode] = useState("enhance");
+  const [mode, setMode] = useState(getInitialMode);
   const [style, setStyle] = useState("Natural C2");
   const [grammarLevel, setGrammarLevel] = useState("minimal");
   const [temperature, setTemperature] = useState(DEFAULT_TEMPERATURE);
@@ -167,6 +190,14 @@ function App() {
   const [synonymCopied, setSynonymCopied] = useState(null);
   const [bookOpen, setBookOpen] = useState(false);
   const [tempActive, setTempActive] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [installedStandalone, setInstalledStandalone] = useState(isStandaloneMode);
+  const [isMobileDevice] = useState(isLikelyMobileDevice);
+  const [isTypingFocused, setIsTypingFocused] = useState(false);
+  const [isTabHidden, setIsTabHidden] = useState(
+    typeof document !== "undefined" ? document.hidden : false,
+  );
 
   // Ephemeral in-memory cache only (zero localStorage/sessionStorage/IndexedDB)
   const generateCacheRef = useRef(new Map());
@@ -174,6 +205,7 @@ function App() {
   const registerRef = useRef(null);
   const registerButtonRef = useRef(null);
   const bookButtonRef = useRef(null);
+  const installBtnRef = useRef(null);
   const tempControlRef = useRef(null);
   const tempSettleTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
@@ -199,21 +231,40 @@ function App() {
   const tokensPercent = Math.max(0, Math.min(100, ((activeMaxTokens - 128) / (2048 - 128)) * 100));
   const tempTone = tempToneColor(activeTemp);
 
-  // Quietly wake Render backend & open TLS pool as soon as the app loads
+  // Reuse the priority boot warmup ping launched in main.jsx (zero duplicate requests)
   useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${API_BASE}/health`, { signal: controller.signal })
-      .then((res) => setApiStatus(res.ok ? "ready" : "offline"))
-      .catch((err) => {
-        if (err && err.name === "AbortError") return;
-        setApiStatus("offline");
-      });
+    let active = true;
+    startEngineWarmup().then((status) => {
+      if (active) setApiStatus(status);
+    });
     return () => {
-      controller.abort();
+      active = false;
       if (generateAbortRef.current) {
         generateAbortRef.current.abort();
         generateAbortRef.current = null;
       }
+    };
+  }, []);
+
+  // Capture Android/Chrome install prompt passively (zero bytes downloaded until user confirms)
+  useEffect(() => {
+    const handleBeforeInstall = (event) => {
+      event.preventDefault();
+      setDeferredPrompt(event);
+    };
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null);
+      setInstalledStandalone(true);
+    };
+    const handleVisibility = () => setIsTabHidden(document.hidden);
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
 
@@ -498,8 +549,19 @@ function App() {
     return () => window.removeEventListener("keydown", handleWindowKeyDown);
   }, [mode]);
 
+  const isBusyWork = loading || isTypingFocused || isTabHidden;
+  const showInstallBtn = !installedStandalone && (isMobileDevice || Boolean(deferredPrompt));
+
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${isBusyWork ? "is-busy-work" : ""}`}
+      onFocusCapture={(event) => {
+        if (event.target && event.target.tagName === "TEXTAREA") setIsTypingFocused(true);
+      }}
+      onBlurCapture={(event) => {
+        if (event.target && event.target.tagName === "TEXTAREA") setIsTypingFocused(false);
+      }}
+    >
       <div
         className={`sidebar-backdrop ${mobileOpen ? "visible" : ""}`}
         onClick={() => setMobileOpen(false)}
@@ -529,6 +591,12 @@ function App() {
                 key={key}
                 className={`mode-link ${isActive ? "active" : ""}`}
                 aria-current={isActive ? "page" : undefined}
+                onMouseEnter={() => {
+                  if (key === "grammar") import("./components/GrammarStudio");
+                }}
+                onFocus={() => {
+                  if (key === "grammar") import("./components/GrammarStudio");
+                }}
                 onClick={() => selectMode(key)}
               >
                 <ModeIcon size={17} />
@@ -654,21 +722,36 @@ function App() {
         <header className="topbar enter" style={{ "--enter-index": 0 }}>
           <button type="button" className="icon-button mobile-menu" aria-label="Open menu" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
           <div className="breadcrumb"><span className="breadcrumb-brand">Eloquent Edith</span><span className="breadcrumb-workspace">Workspace</span><span className="breadcrumb-slash">/</span><strong>{current.label}</strong></div>
-          <div className="colophon-stamp" aria-hidden="true">
+          <div className="colophon-stamp colophon-author" aria-label="Created by Aditya B — Poet, Writer, Lyricist, Emcee">
             <span className="colophon-rule" />
             <span className="colophon-dot" />
-            <span className="colophon-brand">ELOQUENT EDITH</span>
-            <span className="colophon-sep">·</span>
-            <span>ART OF WRITING</span>
+            <span className="colophon-by">by <strong>Aditya B</strong></span>
+            <span className="colophon-roles">( Poet, Writer, Lyricist, Emcee )</span>
             <span className="colophon-rule" />
           </div>
-          <div className="topbar-right"><span className="live-pill"><span className="status-dot" /> private draft space</span><button type="button" className="avatar" aria-label="Eloquent Edith private draft space">EE</button></div>
+          <div className="topbar-right">
+            {showInstallBtn && (
+              <button
+                ref={installBtnRef}
+                type="button"
+                className="install-chip"
+                onClick={() => setInstallOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={installOpen}
+              >
+                <Download size={12} aria-hidden="true" />
+                <span>Install app</span>
+              </button>
+            )}
+            <span className="live-pill"><span className="status-dot" /> private draft space</span>
+            <button type="button" className="avatar" aria-label="Eloquent Edith private draft space">EE</button>
+          </div>
         </header>
 
         <div className="content-wrap">
           <section className="hero-row">
             <div className="hero-main">
-              <LiquidTitle className="enter" />
+              <LiquidTitle className="enter" showRule={false} />
               <div className="hero-copy">
                 <div className="eyebrow enter" style={{ "--enter-index": 1 }}><Icon size={14} /> {current.eyebrow}</div>
                 <h1 className="enter" style={{ "--enter-index": 2 }}>{current.title}</h1>
@@ -742,22 +825,20 @@ function App() {
                 </div>
               </div>
             </div>
-            <VintageBook
-              ref={bookButtonRef}
-              open={bookOpen}
-              onOpen={() => setBookOpen(true)}
-            />
           </section>
 
-          <div className="mode-panel" key={mode}>
+          <div className="workspace-shelf">
+            <div className="mode-panel" key={mode}>
             {mode === "grammar" ? (
-              <GrammarStudio
-                level={grammarLevel}
-                temperature={grammarTemperature}
-                maxTokens={grammarMaxTokens}
-                apiBase={API_BASE}
-                onHandoff={handoffToMode}
-              />
+              <Suspense fallback={<div className="workspace-grid" style={{ minHeight: "404px" }} aria-hidden="true" />}>
+                <GrammarStudio
+                  level={grammarLevel}
+                  temperature={grammarTemperature}
+                  maxTokens={grammarMaxTokens}
+                  apiBase={API_BASE}
+                  onHandoff={handoffToMode}
+                />
+              </Suspense>
             ) : (
               <>
                 <section className="workspace-grid enhance-workspace-grid">
@@ -960,6 +1041,15 @@ function App() {
                 </section>
               </>
             )}
+            </div>
+
+            <div className="book-pedestal-rail">
+              <VintageBook
+                ref={bookButtonRef}
+                open={bookOpen}
+                onOpen={() => setBookOpen(true)}
+              />
+            </div>
           </div>
 
           <section className="principles-row enter" style={{ "--enter-index": 5 }}>
@@ -973,12 +1063,30 @@ function App() {
           </footer>
         </div>
       </main>
-      <LevelHierarchyModal
-        open={bookOpen}
-        onClose={() => setBookOpen(false)}
-        onExploreSynonym={(word) => handoffToMode("synonyms", word)}
-        returnFocusRef={bookButtonRef}
-      />
+      <Suspense fallback={null}>
+        {bookOpen && (
+          <LevelHierarchyModal
+            open={bookOpen}
+            onClose={() => setBookOpen(false)}
+            onExploreSynonym={(word) => handoffToMode("synonyms", word)}
+            returnFocusRef={bookButtonRef}
+          />
+        )}
+      </Suspense>
+      <Suspense fallback={null}>
+        {installOpen && (
+          <InstallAppModal
+            open={installOpen}
+            deferredPrompt={deferredPrompt}
+            onInstalled={() => {
+              setDeferredPrompt(null);
+              setInstalledStandalone(true);
+            }}
+            onClose={() => setInstallOpen(false)}
+            returnFocusRef={installBtnRef}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

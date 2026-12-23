@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 
 function canTrackLiquid() {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  const saveData = Boolean(navigator.connection && navigator.connection.saveData);
   return (
+    !saveData &&
     window.matchMedia("(pointer: fine)").matches &&
     !window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );

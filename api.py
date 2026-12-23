@@ -79,21 +79,94 @@ class GrammarResponse(BaseModel):
     cached: bool = False
 
 
-def _warm_provider_background() -> None:
+_WARMUP_COOLDOWN = 45.0
+_WARMUP_RETRY_COOLDOWN = 10.0
+_WARMUP_PING_COOLDOWN = 120.0
+_warmup_lock = threading.Lock()
+_warmup_state = "cold"  # "cold" | "warming" | "ready"
+_warmup_last_started = 0.0
+_warmup_last_ping = 0.0
+_warmup_in_flight = False
+
+
+def _warm_provider_background(allow_ping: bool = False) -> None:
     """Best-effort non-blocking TLS keep-alive warmup for both API clients."""
+    global _warmup_state, _warmup_in_flight, _warmup_last_ping
     try:
         provider = get_config_val("LLM_PROVIDER", "groq").lower().strip()
         if provider == "demo":
+            with _warmup_lock:
+                _warmup_state = "ready"
             return
-        _client().warm_connection()
+
+        gen_client = _client(provider=provider)
+        gram_client = _grammar_client(provider=provider)
+
+        # Warm the primary generate client and grammar client in parallel
+        ping_enabled = (
+            allow_ping
+            and os.getenv("WARMUP_LLM_PING", "false").lower().strip() == "true"
+        )
+        should_ping = False
+        if ping_enabled:
+            now = time.monotonic()
+            with _warmup_lock:
+                if now - _warmup_last_ping >= _WARMUP_PING_COOLDOWN:
+                    _warmup_last_ping = now
+                    should_ping = True
+
+        results = [False, False]
+
+        def _warm_one(idx: int, target: LLMClient, ping: bool) -> None:
+            results[idx] = target.warm_connection(ping_llm=ping)
+
+        t1 = threading.Thread(target=_warm_one, args=(0, gen_client, should_ping), daemon=True)
+        t2 = threading.Thread(target=_warm_one, args=(1, gram_client, False), daemon=True)
+        t1.start()
+        t2.start()
+        t1.join(timeout=10.0)
+        t2.join(timeout=10.0)
+
+        with _warmup_lock:
+            _warmup_state = "ready" if any(results) else "cold"
     except Exception:  # noqa: BLE001
-        pass
+        with _warmup_lock:
+            _warmup_state = "cold"
+    finally:
+        with _warmup_lock:
+            _warmup_in_flight = False
+
+
+def _trigger_warmup(allow_ping: bool = True) -> str:
+    """Schedule a debounced non-blocking background warmup; returns current engine state."""
+    global _warmup_state, _warmup_last_started, _warmup_in_flight
+    now = time.monotonic()
+    should_start = False
+    with _warmup_lock:
+        if _warmup_in_flight:
+            return _warmup_state
+        if _warmup_state == "ready" and (now - _warmup_last_started) < _WARMUP_COOLDOWN:
+            return _warmup_state
+        if _warmup_state == "cold" and _warmup_last_started > 0.0 and (now - _warmup_last_started) < _WARMUP_RETRY_COOLDOWN:
+            return _warmup_state
+        if (now - _warmup_last_started) >= _WARMUP_COOLDOWN or _warmup_state == "cold":
+            _warmup_last_started = now
+            _warmup_in_flight = True
+            _warmup_state = "warming"
+            should_start = True
+        state = _warmup_state
+    if should_start:
+        threading.Thread(
+            target=_warm_provider_background,
+            args=(allow_ping,),
+            daemon=True,
+        ).start()
+    return state
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    thread = threading.Thread(target=_warm_provider_background, daemon=True)
-    thread.start()
+    _trigger_warmup(allow_ping=True)
     yield
 
 
@@ -261,8 +334,20 @@ def _generate_cache_set(key: tuple[object, ...], response: GenerateResponse) -> 
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "service": "c2-writing-assistant-api"}
+def health(warm: int = 0) -> dict[str, str]:
+    engine_state = _trigger_warmup(allow_ping=True) if warm else _warmup_state
+    return {
+        "status": "ok",
+        "service": "c2-writing-assistant-api",
+        "engine": engine_state,
+    }
+
+
+@app.post("/api/warmup")
+def warmup(http_request: Request) -> dict[str, str]:
+    check_rate_limit(http_request, bucket="warmup", max_requests=20)
+    engine_state = _trigger_warmup(allow_ping=True)
+    return {"status": "ok", "engine": engine_state}
 
 
 @app.get("/api/config")

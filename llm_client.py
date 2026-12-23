@@ -452,8 +452,13 @@ class LLMClient:
         # General error fallback
         raise LLMClientError(f"API Error ({self.provider.upper()}): {err_msg}") from exc
 
-    def warm_connection(self) -> bool:
-        """Open and cache a persistent HTTP/TLS connection pool with zero token cost."""
+    def warm_connection(self, ping_llm: bool = False) -> bool:
+        """Open and cache a persistent HTTP/TLS connection pool.
+
+        By default uses zero-token `models.list()` to establish DNS, TCP, TLS,
+        and HTTP keep-alive sockets. When `ping_llm=True` (opt-in env flag),
+        issues a minimal 1-token completion to wake serverless provider routes.
+        """
         if self.provider == "demo" or not self.api_key:
             return False
         try:
@@ -462,6 +467,13 @@ class LLMClient:
             else:
                 client = self._get_openai_compatible_client(self.api_key, self.base_url)
             client.models.list()
+            if ping_llm:
+                client.chat.completions.create(
+                    model=self.model,
+                    messages=[{"role": "user", "content": "ok"}],
+                    max_tokens=1,
+                    temperature=0.0,
+                )
             return True
         except Exception:
             return False

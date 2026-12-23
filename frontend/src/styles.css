@@ -404,10 +404,28 @@ button:active:not(:disabled) { transform: scale(0.98); }
   color: rgba(223, 194, 154, 0.72);
   font-family: var(--font-mono);
   font-size: 9.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0.1em;
   white-space: nowrap;
   user-select: none;
+}
+.colophon-by {
+  color: #b7c0bc;
+  font-family: var(--font-serif);
+  font-size: 12.5px;
+  font-style: italic;
+  letter-spacing: 0.01em;
+}
+.colophon-by strong {
+  color: #f4efe4;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.colophon-roles {
+  color: rgba(223, 194, 154, 0.82);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
 }
 .colophon-dot {
   display: inline-block;
@@ -455,29 +473,43 @@ button:active:not(:disabled) { transform: scale(0.98); }
 .icon-button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; }
 .icon-button:hover { color: #e9ebe4; background: rgba(255, 255, 255, 0.05); }
 
-.content-wrap { position: relative; z-index: 2; max-width: 1190px; padding: 28px 5.4vw 31px; margin: 0 auto; }
+.content-wrap { position: relative; z-index: 2; max-width: 1320px; padding: 24px 2.8vw 28px 4.2vw; margin: 0 auto; }
 
 .hero-row {
   position: relative;
   z-index: 5;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 20px 30px;
-  margin-bottom: 26px;
+  display: block;
+  margin-bottom: 20px;
 }
-.hero-main { min-width: 0; }
+.hero-main { min-width: 0; max-width: 720px; }
 .hero-copy { min-width: 0; }
 .hero-tagline-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 22px;
-  margin-top: 10px;
+  justify-content: flex-start;
+  gap: 24px;
+  margin-top: 12px;
 }
 .hero-tagline-row .hero-description {
-  flex: 1 1 auto;
-  max-width: 470px;
+  flex: 0 1 390px;
+  max-width: 390px;
+}
+
+/* Main workspace + dedicated right-side pedestal rail for 3D Book below statue */
+.workspace-shelf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 154px;
+  gap: 20px;
+  align-items: start;
+}
+.book-pedestal-rail {
+  position: sticky;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 72px;
 }
 
 /* ============================================================================
@@ -865,7 +897,7 @@ h1 {
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  min-height: 430px;
+  min-height: 404px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: linear-gradient(158deg, rgba(27, 32, 36, 0.96), rgba(19, 23, 26, 0.98));
@@ -1874,13 +1906,13 @@ h1 {
 
 /* Witty modern-meets-classical editorial dialogue pills */
 .collage-bubbles {
-  top: 294px;
-  right: 76px;
+  top: 186px;
+  right: 22px;
   display: flex;
-  flex-direction: row;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 7px;
-  opacity: 0.94;
+  opacity: 0.92;
   transform: translate3d(calc(var(--px, 0) * 14px), calc(var(--py, 0) * 8px), 0);
   animation: collage-unfold-plain 620ms var(--ease) 300ms both;
 }
@@ -2259,9 +2291,11 @@ h1 {
    ============================================================================ */
 .vintage-book-slot {
   align-self: center;
+  justify-self: center;
   display: flex;
   justify-content: center;
   padding: 6px 4px 2px;
+  margin-left: 0;
 }
 .vintage-book-trigger {
   position: relative;
@@ -3116,28 +3150,27 @@ h1 {
   .collage-bubbles { display: none; }
 }
 
+@media (max-width: 1180px) {
+  .colophon-stamp { display: none; }
+}
+
 /* Medium-compact desktop wrapping for 3D book */
 @media (max-width: 1080px) {
-  .hero-row {
+  .content-wrap { padding-left: 4vw; padding-right: 4vw; }
+  .hero-main { max-width: none; }
+  .workspace-shelf {
     grid-template-columns: 1fr;
     gap: 18px;
-    align-items: start;
   }
-  .hero-main {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .vintage-book-slot {
-    grid-column: 1;
-    grid-row: 2;
-    justify-self: center;
-    padding-top: 2px;
+  .book-pedestal-rail {
+    position: static;
+    order: -1;
+    padding-top: 0;
   }
   .hero-tagline-row {
     flex-wrap: wrap;
     gap: 16px;
   }
-  .colophon-stamp { display: none; }
 }
 
 /* Tablet */
@@ -3220,6 +3253,7 @@ h1 {
   .liquid-title-stage { font-size: 36px; }
   .liquid-title-meta { display: none; }
   .hero-tagline-row { flex-direction: column; align-items: stretch; gap: 14px; }
+  .hero-tagline-row .hero-description { flex: none; width: 100%; max-width: none; }
   .vintage-book-slot { align-self: center; padding: 2px 0 0; }
   .register-picker, .grammar-level-picker { width: 100%; flex: none; padding-top: 4px; align-items: stretch; }
   .register-menu { max-height: 260px; }
@@ -3289,6 +3323,187 @@ h1 {
   .grammar-shortcut-row { flex-direction: column; align-items: flex-start; }
   .principles-row { grid-template-columns: 1fr; gap: 22px; margin-top: 40px; padding: 32px 0 30px; }
   .page-footer { flex-direction: column; gap: 7px; }
+}
+
+/* Pause non-essential ambient loops while typing, generating, or tab-hidden ("speed is everything") */
+.app-shell.is-busy-work::after,
+.app-shell.is-busy-work .collage-drift,
+.app-shell.is-busy-work .editorial-bubble,
+.app-shell.is-busy-work .liquid-title-sheen,
+.app-shell.is-busy-work .crt-cyan,
+.app-shell.is-busy-work .crt-red {
+  animation-play-state: paused !important;
+}
+
+/* Lightweight mobile "Install app" chip (zero pre-install bytes downloaded until confirmed) */
+.install-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(212, 229, 122, 0.34);
+  border-radius: 999px;
+  color: var(--accent);
+  background: rgba(212, 229, 122, 0.09);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.install-chip:hover {
+  border-color: var(--accent);
+  background: rgba(212, 229, 122, 0.16);
+}
+
+/* Lazy-loaded Install Confirmation Modal */
+.install-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(8, 10, 13, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.install-modal {
+  width: min(440px, 100%);
+  padding: 20px 22px;
+  border: 1px solid rgba(223, 194, 154, 0.28);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 70% 50% at 90% 0%, rgba(140, 38, 35, 0.16), transparent 65%),
+    linear-gradient(165deg, #171b1f 0%, #0f1215 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 32px 72px -24px rgba(0, 0, 0, 0.92);
+  animation: fade-up 220ms var(--ease) both;
+}
+.install-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.install-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warm);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.install-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.install-icon {
+  border-radius: 14px;
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.8);
+}
+.install-body h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+.install-lead {
+  margin: 0;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.install-facts {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  display: grid;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(16, 19, 22, 0.6);
+}
+.install-facts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.install-facts svg { color: var(--accent); flex-shrink: 0; }
+.install-ios-steps {
+  padding: 11px 13px;
+  border: 1px solid rgba(223, 194, 154, 0.25);
+  border-radius: 10px;
+  background: rgba(223, 194, 154, 0.06);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--soft);
+}
+.install-ios-steps ol { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.install-note { margin: 8px 0 0; color: var(--muted); font-size: 11px; }
+.install-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(212, 229, 122, 0.34);
+  border-radius: 10px;
+  background: rgba(212, 229, 122, 0.09);
+  color: var(--accent);
+  font-size: 12px;
+}
+.install-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.install-status { color: var(--warm); font-family: var(--font-mono); font-size: 11px; }
+.install-apk-link {
+  width: 100%;
+  text-align: center;
+  padding: 7px 10px;
+  border: 1px solid rgba(223, 194, 154, 0.3);
+  border-radius: 8px;
+  color: var(--warm);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.install-apk-link:hover { border-color: var(--warm); background: rgba(223, 194, 154, 0.08); }
+
+/* Mobile safe-area support */
+@media (max-width: 680px) {
+  .topbar {
+    padding-top: env(safe-area-inset-top);
+    height: calc(64px + env(safe-area-inset-top));
+  }
+  .content-wrap {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+  .editor-card textarea,
+  .grammar-editor-card textarea {
+    font-size: 16px;
+  }
+  .install-chip {
+    padding: 5px 8px;
+    font-size: 9px;
+  }
+  .liquid-crt-mask {
+    filter: none;
+  }
 }
 
 /* Reduced motion: clean instant static fallbacks */

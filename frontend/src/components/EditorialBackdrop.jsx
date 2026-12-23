@@ -350,7 +350,7 @@ function EditorialBackdrop() {
       <div className="collage-layer collage-registration">
         <span className="reg-cross">+</span>
         <span className="reg-rule" />
-        <span className="reg-label">ELOQUENT EDITH · ART OF WRITING · OXON</span>
+        <span className="reg-label">OXON · MMXXVI</span>
       </div>
     </div>
   );
