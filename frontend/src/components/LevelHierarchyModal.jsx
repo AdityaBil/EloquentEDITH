@@ -153,7 +153,9 @@ function LevelHierarchyModal({ open, onClose, onExploreSynonym, returnFocusRef }
         <header className="hierarchy-header">
           <div className="hierarchy-title-group">
             <div className="hierarchy-colophon">
-              <span>FOLIO · LEXICON</span>
+              <span>ELOQUENT EDITH</span>
+              <span className="colophon-sep">·</span>
+              <span>FOLIO LEXICON</span>
               <span className="colophon-sep">·</span>
               <span>
                 {String(ladderIndex + 1).padStart(2, "0")} / {String(CEFR_LADDERS.length).padStart(2, "0")}

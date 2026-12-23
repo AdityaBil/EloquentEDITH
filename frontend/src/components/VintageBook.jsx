@@ -132,7 +132,7 @@ const VintageBook = forwardRef(function VintageBook({ open = false, onOpen }, fo
             {/* Inner glowing title page revealed when front cover swings open */}
             <span className="book-face book-title-page">
               <span className="title-page-rule" />
-              <span className="title-page-kicker">LEXICON</span>
+              <span className="title-page-kicker">ELOQUENT EDITH</span>
               <span className="title-page-range">A1 → C2</span>
               <span className="title-page-sub">Six registers <br />of nuance</span>
               <span className="title-page-rule" />

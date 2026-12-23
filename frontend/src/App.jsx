@@ -24,6 +24,7 @@ import EditorialBackdrop from "./components/EditorialBackdrop";
 import MagneticButton from "./components/MagneticButton";
 import VintageBook from "./components/VintageBook";
 import LevelHierarchyModal from "./components/LevelHierarchyModal";
+import LiquidTitle from "./components/LiquidTitle";
 import { useVelocityTilt } from "./hooks/useVelocityTilt";
 import { useCardSpotlight } from "./hooks/useCardSpotlight";
 import { computeFallbackWordDiff } from "./utils/textDiff";
@@ -507,7 +508,10 @@ function App() {
       <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`} aria-label="Workspace navigation">
         <div className="brand-row">
           <div className="brand-mark"><Feather size={18} strokeWidth={2.4} /></div>
-          <div><div className="brand-name">C2 /</div><div className="brand-sub">writing assistant</div></div>
+          <div className="brand-identity">
+            <div className="brand-name brand-wordmark">Eloquent <em>Edith</em></div>
+            <div className="brand-sub">Art of Writing · C2</div>
+          </div>
           <button type="button" className="icon-button mobile-close" aria-label="Close menu" onClick={() => setMobileOpen(false)}><X size={18} /></button>
         </div>
 
@@ -649,21 +653,22 @@ function App() {
         <EditorialBackdrop />
         <header className="topbar enter" style={{ "--enter-index": 0 }}>
           <button type="button" className="icon-button mobile-menu" aria-label="Open menu" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
-          <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{current.label}</strong></div>
+          <div className="breadcrumb"><span className="breadcrumb-brand">Eloquent Edith</span><span className="breadcrumb-workspace">Workspace</span><span className="breadcrumb-slash">/</span><strong>{current.label}</strong></div>
           <div className="colophon-stamp" aria-hidden="true">
             <span className="colophon-rule" />
             <span className="colophon-dot" />
-            <span className="colophon-brand">ART OF WRITING</span>
+            <span className="colophon-brand">ELOQUENT EDITH</span>
             <span className="colophon-sep">·</span>
-            <span>ED. II</span>
+            <span>ART OF WRITING</span>
             <span className="colophon-rule" />
           </div>
-          <div className="topbar-right"><span className="live-pill"><span className="status-dot" /> private draft space</span><button type="button" className="avatar" aria-label="Private draft account">AB</button></div>
+          <div className="topbar-right"><span className="live-pill"><span className="status-dot" /> private draft space</span><button type="button" className="avatar" aria-label="Eloquent Edith private draft space">EE</button></div>
         </header>
 
         <div className="content-wrap">
           <section className="hero-row">
             <div className="hero-copy">
+              <LiquidTitle className="enter" />
               <div className="eyebrow enter" style={{ "--enter-index": 1 }}><Icon size={14} /> {current.eyebrow}</div>
               <h1 className="enter" style={{ "--enter-index": 2 }}>{current.title}</h1>
               <p className="hero-description enter" style={{ "--enter-index": 3 }}>{current.description}</p>
@@ -751,7 +756,7 @@ function App() {
               />
             ) : (
               <>
-                <section className="workspace-grid">
+                <section className="workspace-grid enhance-workspace-grid">
                   <div className="editor-card panel-card" ref={editorSpot.ref} {...editorSpot.handlers}>
                     <div className="panel-topline">
                       <div className="panel-heading">
@@ -775,6 +780,35 @@ function App() {
                         ))}
                       </div>
                       <button type="button" className="clear-button" onClick={() => { setInput(""); setResult(null); setError(""); }}>Clear</button>
+                    </div>
+                  </div>
+
+                  {error && (
+                    <div className="error-banner" role="alert">
+                      <span>{error}</span>
+                      <button type="button" onClick={() => setError("")} aria-label="Dismiss error"><X size={15} /></button>
+                    </div>
+                  )}
+
+                  <div className="action-row">
+                    <div className="mode-caption">
+                      <Icon size={15} />
+                      <span>{mode === "synonyms" ? "Six context-aware alternatives" : "Meaning, voice, and intent stay intact"}</span>
+                    </div>
+                    <div className="cta-group">
+                      <span className="cta-shortcut" aria-hidden="true"><kbd>Ctrl/⌘</kbd><kbd>Enter</kbd></span>
+                      <MagneticButton
+                        className="primary-action"
+                        onClick={generate}
+                        disabled={loading}
+                        maxX={6}
+                        maxY={4}
+                        innerX={2}
+                        innerY={1.5}
+                      >
+                        <span>{loading ? "Working…" : current.action}</span>
+                        {!loading && <ArrowUpRight size={17} />}
+                      </MagneticButton>
                     </div>
                   </div>
 
@@ -920,35 +954,6 @@ function App() {
                     )}
                   </div>
                 </section>
-
-                {error && (
-                  <div className="error-banner" role="alert">
-                    <span>{error}</span>
-                    <button type="button" onClick={() => setError("")} aria-label="Dismiss error"><X size={15} /></button>
-                  </div>
-                )}
-
-                <div className="action-row">
-                  <div className="mode-caption">
-                    <Icon size={15} />
-                    <span>{mode === "synonyms" ? "Six context-aware alternatives" : "Meaning, voice, and intent stay intact"}</span>
-                  </div>
-                  <div className="cta-group">
-                    <span className="cta-shortcut" aria-hidden="true"><kbd>Ctrl/⌘</kbd><kbd>Enter</kbd></span>
-                    <MagneticButton
-                      className="primary-action"
-                      onClick={generate}
-                      disabled={loading}
-                      maxX={6}
-                      maxY={4}
-                      innerX={2}
-                      innerY={1.5}
-                    >
-                      <span>{loading ? "Working…" : current.action}</span>
-                      {!loading && <ArrowUpRight size={17} />}
-                    </MagneticButton>
-                  </div>
-                </div>
               </>
             )}
           </div>
@@ -959,7 +964,7 @@ function App() {
             <div><span className="principle-number">III</span><strong>Your voice remains yours</strong><p>Polish should reveal the writer, not replace them.</p></div>
           </section>
           <footer className="page-footer enter" style={{ "--enter-index": 6 }}>
-            <span>Built for writers who care about the exact word.</span>
+            <span>Eloquent Edith · Built for writers who care about the exact word.</span>
             <span>External LLM inference · no drafts stored</span>
           </footer>
         </div>
