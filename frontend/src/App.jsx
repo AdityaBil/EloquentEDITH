@@ -667,82 +667,86 @@ function App() {
 
         <div className="content-wrap">
           <section className="hero-row">
-            <div className="hero-copy">
+            <div className="hero-main">
               <LiquidTitle className="enter" />
-              <div className="eyebrow enter" style={{ "--enter-index": 1 }}><Icon size={14} /> {current.eyebrow}</div>
-              <h1 className="enter" style={{ "--enter-index": 2 }}>{current.title}</h1>
-              <p className="hero-description enter" style={{ "--enter-index": 3 }}>{current.description}</p>
+              <div className="hero-copy">
+                <div className="eyebrow enter" style={{ "--enter-index": 1 }}><Icon size={14} /> {current.eyebrow}</div>
+                <h1 className="enter" style={{ "--enter-index": 2 }}>{current.title}</h1>
+                <div className="hero-tagline-row enter" style={{ "--enter-index": 3 }}>
+                  <p className="hero-description">{current.description}</p>
+                  {mode === "grammar" ? (
+                    <div className="grammar-level-picker">
+                      <span className="level-picker-label" id="grammar-level-label">Fix level</span>
+                      <div className="level-segmented" role="radiogroup" aria-labelledby="grammar-level-label">
+                        <span className="level-indicator" style={{ "--level-index": levelIndex }} aria-hidden="true" />
+                        {GRAMMAR_LEVELS.map((preset) => (
+                          <button
+                            type="button"
+                            key={preset.id}
+                            role="radio"
+                            aria-checked={grammarLevel === preset.id}
+                            className={`level-option ${grammarLevel === preset.id ? "active" : ""}`}
+                            onClick={() => setGrammarLevel(preset.id)}
+                            title={preset.hint}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="level-picker-hint">
+                        {GRAMMAR_LEVELS.find((preset) => preset.id === grammarLevel)?.hint}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="register-picker" ref={registerRef} onKeyDown={handleRegisterKeyDown}>
+                      <span className="register-label" id="style-label">Writing register</span>
+                      <MagneticButton
+                        ref={registerButtonRef}
+                        className="register-trigger"
+                        maxX={4}
+                        maxY={2.5}
+                        innerX={1.2}
+                        innerY={0.8}
+                        aria-haspopup="listbox"
+                        aria-expanded={registerOpen}
+                        aria-labelledby="style-label style-current"
+                        aria-activedescendant={registerOpen ? `style-opt-${registerActive}` : undefined}
+                        onClick={() => (registerOpen ? closeRegister(false) : openRegister(Math.max(0, STYLES.indexOf(style))))}
+                      >
+                        <span id="style-current">{style}</span>
+                        <ChevronDown size={15} aria-hidden="true" />
+                      </MagneticButton>
+                      {registerOpen && (
+                        <ul className="register-menu" role="listbox" id="style-listbox" aria-labelledby="style-label">
+                          {STYLES.map((item, index) => (
+                            <li key={item} role="none">
+                              <button
+                                type="button"
+                                role="option"
+                                id={`style-opt-${index}`}
+                                aria-selected={style === item}
+                                tabIndex={-1}
+                                className={`register-option ${registerActive === index ? "is-active" : ""}`}
+                                onMouseEnter={() => setRegisterActive(index)}
+                                onClick={() => chooseRegister(item)}
+                              >
+                                <span>{item}</span>
+                                {style === item && <Check size={13} aria-hidden="true" />}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
             <VintageBook
               ref={bookButtonRef}
               open={bookOpen}
               onOpen={() => setBookOpen(true)}
             />
-            {mode === "grammar" ? (
-              <div className="grammar-level-picker enter" style={{ "--enter-index": 4 }}>
-                <span className="level-picker-label" id="grammar-level-label">Fix level</span>
-                <div className="level-segmented" role="radiogroup" aria-labelledby="grammar-level-label">
-                  <span className="level-indicator" style={{ "--level-index": levelIndex }} aria-hidden="true" />
-                  {GRAMMAR_LEVELS.map((preset) => (
-                    <button
-                      type="button"
-                      key={preset.id}
-                      role="radio"
-                      aria-checked={grammarLevel === preset.id}
-                      className={`level-option ${grammarLevel === preset.id ? "active" : ""}`}
-                      onClick={() => setGrammarLevel(preset.id)}
-                      title={preset.hint}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-                <span className="level-picker-hint">
-                  {GRAMMAR_LEVELS.find((preset) => preset.id === grammarLevel)?.hint}
-                </span>
-              </div>
-            ) : (
-              <div className="register-picker enter" style={{ "--enter-index": 4 }} ref={registerRef} onKeyDown={handleRegisterKeyDown}>
-                <span className="register-label" id="style-label">Writing register</span>
-                <MagneticButton
-                  ref={registerButtonRef}
-                  className="register-trigger"
-                  maxX={4}
-                  maxY={2.5}
-                  innerX={1.2}
-                  innerY={0.8}
-                  aria-haspopup="listbox"
-                  aria-expanded={registerOpen}
-                  aria-labelledby="style-label style-current"
-                  aria-activedescendant={registerOpen ? `style-opt-${registerActive}` : undefined}
-                  onClick={() => (registerOpen ? closeRegister(false) : openRegister(Math.max(0, STYLES.indexOf(style))))}
-                >
-                  <span id="style-current">{style}</span>
-                  <ChevronDown size={15} aria-hidden="true" />
-                </MagneticButton>
-                {registerOpen && (
-                  <ul className="register-menu" role="listbox" id="style-listbox" aria-labelledby="style-label">
-                    {STYLES.map((item, index) => (
-                      <li key={item} role="none">
-                        <button
-                          type="button"
-                          role="option"
-                          id={`style-opt-${index}`}
-                          aria-selected={style === item}
-                          tabIndex={-1}
-                          className={`register-option ${registerActive === index ? "is-active" : ""}`}
-                          onMouseEnter={() => setRegisterActive(index)}
-                          onClick={() => chooseRegister(item)}
-                        >
-                          <span>{item}</span>
-                          {style === item && <Check size={13} aria-hidden="true" />}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
           </section>
 
           <div className="mode-panel" key={mode}>

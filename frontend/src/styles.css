@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Oswald:wght@600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Oswald:wght@600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,500;1,600&display=swap");
 
 :root {
   color-scheme: dark;
@@ -455,36 +455,50 @@ button:active:not(:disabled) { transform: scale(0.98); }
 .icon-button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; }
 .icon-button:hover { color: #e9ebe4; background: rgba(255, 255, 255, 0.05); }
 
-.content-wrap { position: relative; z-index: 2; max-width: 1190px; padding: 34px 5.4vw 31px; margin: 0 auto; }
+.content-wrap { position: relative; z-index: 2; max-width: 1190px; padding: 28px 5.4vw 31px; margin: 0 auto; }
 
 .hero-row {
   position: relative;
   z-index: 5;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: start;
-  gap: 24px 34px;
-  margin-bottom: 30px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 20px 30px;
+  margin-bottom: 26px;
 }
+.hero-main { min-width: 0; }
 .hero-copy { min-width: 0; }
+.hero-tagline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  margin-top: 10px;
+}
+.hero-tagline-row .hero-description {
+  flex: 1 1 auto;
+  max-width: 470px;
+}
 
 /* ============================================================================
-   Aesthetic "Eloquent Edith" Liquid Cursor Reveal Title
+   Masterpiece "Eloquent Edith" Title:
+   Embossed "Eloquent" + Debossed "Edith" + Liquid Cursor Reveal CRT Underneath
    ============================================================================ */
 .liquid-title {
-  --lx: -120px;
+  --lx: -160px;
   --ly: 50%;
-  --lx1: -120px;
+  --lx1: -160px;
   --ly1: 50%;
-  --lx2: -120px;
+  --lx2: -160px;
   --ly2: 50%;
   --lr: 0px;
+  --crt-shift: 2.4px;
   display: inline-flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  margin-bottom: 11px;
-  cursor: default;
+  gap: 10px 18px;
+  margin-bottom: 12px;
+  cursor: crosshair;
   user-select: none;
   position: relative;
 }
@@ -493,72 +507,157 @@ button:active:not(:disabled) { transform: scale(0.98); }
   position: relative;
   display: inline-block;
   font-family: var(--font-serif);
-  font-size: clamp(25px, 2.35vw, 33px);
-  font-weight: 600;
-  line-height: 1.06;
-  letter-spacing: -0.03em;
-  padding: 2px 4px 4px 0;
+  font-size: clamp(38px, 4.15vw, 56px);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.032em;
+  padding: 4px 10px 8px 2px;
 }
 .liquid-title-stage em {
   font-style: italic;
   font-weight: 500;
+  letter-spacing: -0.02em;
   padding-right: 4px;
 }
 .liquid-title-base {
   display: inline-block;
-  color: rgba(241, 238, 232, 0.88);
-  text-shadow: 0 2px 16px rgba(16, 19, 22, 0.65);
+  position: relative;
+  z-index: 1;
 }
-.liquid-title-base em {
-  color: rgba(223, 194, 154, 0.9);
+
+/* Raised / EMBOSSED "Eloquent" (top-left warm key light, deep bottom-right drop) */
+.word-emboss {
+  display: inline-block;
+  color: #e6dfd2;
+  transform: translateY(-0.5px);
+  text-shadow:
+    -1px -1.2px 0 rgba(255, 250, 238, 0.34),
+    1px 1px 0 rgba(10, 12, 14, 0.94),
+    2px 2.5px 0 rgba(0, 0, 0, 0.64),
+    4px 6px 12px rgba(0, 0, 0, 0.78);
 }
-.liquid-title-reveal {
+
+/* Recessed / DEBOSSED "Edith" (stamped deeply into dark obsidian slate paper) */
+.word-deboss {
+  display: inline-block;
+  color: #4f463d;
+  text-shadow:
+    -1.1px -1.6px 1.2px rgba(0, 0, 0, 0.98),
+    -0.5px -0.6px 0 rgba(0, 0, 0, 0.94),
+    1px 1.2px 0 rgba(255, 244, 224, 0.28),
+    1.6px 2px 3px rgba(223, 194, 154, 0.14);
+  transition: color 240ms ease;
+}
+.liquid-title:hover .word-deboss { color: #5b5044; }
+
+/* Layer 2: CRT Distorted Phosphor Reveal (visible ONLY inside the trailing liquid pool) */
+.liquid-crt-mask {
   position: absolute;
   inset: 0;
-  padding: 2px 4px 4px 0;
+  z-index: 3;
+  padding: 4px 10px 8px 2px;
   pointer-events: none;
-  background: linear-gradient(108deg, #fff5dc 0%, #dfc29a 28%, #d4e57a 62%, #d2645a 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: url(#liquid-ink-ripple) drop-shadow(0 0 12px rgba(212, 229, 122, 0.28));
   opacity: 0;
+  filter: url(#liquid-crt-ripple);
   -webkit-mask-image:
-    radial-gradient(circle var(--lr) at var(--lx) var(--ly), #000 0%, rgba(0, 0, 0, 0.9) 42%, transparent 74%),
-    radial-gradient(circle calc(var(--lr) * 0.72) at var(--lx1) var(--ly1), #000 0%, rgba(0, 0, 0, 0.68) 44%, transparent 78%),
-    radial-gradient(circle calc(var(--lr) * 0.5) at var(--lx2) var(--ly2), #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 80%);
+    radial-gradient(circle var(--lr) at var(--lx) var(--ly), #000 0%, rgba(0, 0, 0, 0.94) 44%, rgba(0, 0, 0, 0.45) 64%, transparent 78%),
+    radial-gradient(circle calc(var(--lr) * 0.74) at var(--lx1) var(--ly1), #000 0%, rgba(0, 0, 0, 0.72) 44%, transparent 78%),
+    radial-gradient(circle calc(var(--lr) * 0.5) at var(--lx2) var(--ly2), #000 0%, rgba(0, 0, 0, 0.54) 46%, transparent 80%);
   mask-image:
-    radial-gradient(circle var(--lr) at var(--lx) var(--ly), #000 0%, rgba(0, 0, 0, 0.9) 42%, transparent 74%),
-    radial-gradient(circle calc(var(--lr) * 0.72) at var(--lx1) var(--ly1), #000 0%, rgba(0, 0, 0, 0.68) 44%, transparent 78%),
-    radial-gradient(circle calc(var(--lr) * 0.5) at var(--lx2) var(--ly2), #000 0%, rgba(0, 0, 0, 0.5) 45%, transparent 80%);
-  transition: opacity 260ms ease;
+    radial-gradient(circle var(--lr) at var(--lx) var(--ly), #000 0%, rgba(0, 0, 0, 0.94) 44%, rgba(0, 0, 0, 0.45) 64%, transparent 78%),
+    radial-gradient(circle calc(var(--lr) * 0.74) at var(--lx1) var(--ly1), #000 0%, rgba(0, 0, 0, 0.72) 44%, transparent 78%),
+    radial-gradient(circle calc(var(--lr) * 0.5) at var(--lx2) var(--ly2), #000 0%, rgba(0, 0, 0, 0.54) 46%, transparent 80%);
+  transition: opacity 240ms ease;
   will-change: opacity, mask-image;
 }
-.liquid-title.is-liquid-active .liquid-title-reveal {
+.liquid-title.is-liquid-active .liquid-crt-mask {
   opacity: 1;
 }
-/* Ambient slow liquid sweep for idle / touch / mobile */
+.crt-layer {
+  position: absolute;
+  inset: 0;
+  padding: 4px 10px 8px 2px;
+  white-space: nowrap;
+}
+.crt-cyan {
+  color: rgba(110, 255, 228, 0.86);
+  transform: translate3d(calc(var(--crt-shift, 2.4px) * -1), -0.5px, 0);
+  text-shadow: 0 0 8px rgba(110, 255, 228, 0.45);
+  mix-blend-mode: screen;
+  animation: crt-jitter-a 2.2s steps(6, end) infinite;
+}
+.crt-red {
+  color: rgba(255, 86, 82, 0.86);
+  transform: translate3d(var(--crt-shift, 2.4px), 0.5px, 0);
+  text-shadow: 0 0 8px rgba(255, 86, 82, 0.42);
+  mix-blend-mode: screen;
+  animation: crt-jitter-b 2.7s steps(5, end) infinite;
+}
+.crt-core {
+  color: #f4ffd6;
+  text-shadow:
+    0 0 10px rgba(212, 229, 122, 0.72),
+    0 0 22px rgba(110, 255, 228, 0.36);
+}
+.crt-scanlines {
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.48) 0px,
+      rgba(0, 0, 0, 0.48) 1.25px,
+      transparent 1.25px,
+      transparent 3px
+    );
+  pointer-events: none;
+  opacity: 0.78;
+}
+
+/* Soft luminous liquid meniscus glow halo around the active cursor pool */
+.liquid-title-rim {
+  position: absolute;
+  inset: -6px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle calc(var(--lr) * 0.92) at var(--lx) var(--ly),
+    rgba(212, 229, 122, 0.14) 0%,
+    rgba(110, 255, 228, 0.08) 48%,
+    rgba(201, 93, 85, 0.05) 62%,
+    transparent 74%
+  );
+  transition: opacity 260ms ease;
+}
+.liquid-title.is-liquid-active .liquid-title-rim {
+  opacity: 1;
+}
+
+/* Ambient slow molten gold/lime/CRT wave sweep for idle / touch / mobile */
 .liquid-title-sheen {
   position: absolute;
   inset: 0;
-  padding: 2px 4px 4px 0;
+  z-index: 2;
+  padding: 4px 10px 8px 2px;
   pointer-events: none;
   background: linear-gradient(
     102deg,
-    transparent 18%,
-    rgba(223, 194, 154, 0.85) 38%,
-    rgba(212, 229, 122, 0.95) 49%,
-    rgba(201, 93, 85, 0.75) 58%,
-    transparent 76%
+    transparent 16%,
+    rgba(110, 255, 228, 0.45) 34%,
+    rgba(223, 194, 154, 0.92) 44%,
+    rgba(212, 229, 122, 0.96) 52%,
+    rgba(201, 93, 85, 0.78) 60%,
+    transparent 78%
   );
-  background-size: 260% 100%;
-  background-position: 140% 0;
+  background-size: 270% 100%;
+  background-position: 145% 0;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 10px rgba(212, 229, 122, 0.2));
-  opacity: 0.92;
-  transition: opacity 260ms ease;
+  filter: drop-shadow(0 0 10px rgba(212, 229, 122, 0.22));
+  opacity: 0.9;
+  transition: opacity 240ms ease;
   animation: liquid-ambient-sweep 6.4s cubic-bezier(0.35, 0, 0.25, 1) infinite;
 }
 .liquid-title.is-liquid-active .liquid-title-sheen {
@@ -568,7 +667,7 @@ button:active:not(:disabled) { transform: scale(0.98); }
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: rgba(223, 194, 154, 0.68);
+  color: rgba(223, 194, 154, 0.74);
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.16em;
@@ -577,13 +676,23 @@ button:active:not(:disabled) { transform: scale(0.98); }
 }
 .liquid-meta-rule {
   display: inline-block;
-  width: 22px;
+  width: 24px;
   height: 1px;
   background: linear-gradient(90deg, var(--oxblood-soft), rgba(223, 194, 154, 0.25));
 }
 
+@keyframes crt-jitter-a {
+  0%, 84%, 100% { transform: translate3d(calc(var(--crt-shift, 2.4px) * -1), -0.5px, 0); }
+  88% { transform: translate3d(calc(var(--crt-shift, 2.4px) * -1.45), -0.8px, 0); }
+  92% { transform: translate3d(calc(var(--crt-shift, 2.4px) * -0.7), 0.2px, 0); }
+}
+@keyframes crt-jitter-b {
+  0%, 78%, 100% { transform: translate3d(var(--crt-shift, 2.4px), 0.5px, 0); }
+  82% { transform: translate3d(calc(var(--crt-shift, 2.4px) * 1.4), 0.8px, 0); }
+  90% { transform: translate3d(calc(var(--crt-shift, 2.4px) * 0.65), -0.2px, 0); }
+}
 @keyframes liquid-ambient-sweep {
-  0%, 16% { background-position: 140% 0; }
+  0%, 16% { background-position: 145% 0; }
   62%, 100% { background-position: -65% 0; }
 }
 .eyebrow { display: flex; align-items: center; gap: 7px; color: var(--warm); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -591,31 +700,42 @@ h1 {
   max-width: 650px;
   color: #f2efea;
   font-family: var(--font-serif);
-  font-size: clamp(34px, 4.1vw, 56px);
+  font-size: clamp(28px, 2.7vw, 37px);
   font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1.04;
-  margin: 15px 0 13px;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  margin: 8px 0 0;
   text-wrap: balance;
   font-optical-sizing: auto;
 }
-.hero-description { max-width: 500px; color: #98a19e; font-size: 14px; line-height: 1.65; margin: 0; text-wrap: pretty; }
+.hero-description { max-width: 470px; color: #9ea8a5; font-size: 13.5px; line-height: 1.58; margin: 0; text-wrap: pretty; }
 
-/* Custom register listbox */
-.register-picker { position: relative; width: 176px; flex: 0 0 176px; padding-top: 5px; }
-.register-label { display: block; color: #b4bcb9; text-shadow: 0 1px 10px rgba(16, 19, 22, 0.92); }
+/* Custom register listbox — anchored right of tagline, left of 3D book */
+.register-picker {
+  position: relative;
+  width: 186px;
+  flex: 0 0 186px;
+  padding: 9px 11px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(22, 27, 31, 0.86), rgba(15, 19, 22, 0.9));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 24px -18px rgba(0, 0, 0, 0.8);
+}
+.register-label { display: block; color: var(--warm); font-size: 9px; letter-spacing: 0.14em; }
 .register-trigger {
   width: 100%;
-  margin-top: 11px;
+  margin-top: 7px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 8px 11px;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  color: #d6dad3;
-  background: var(--panel);
+  border-radius: 8px;
+  color: #e6e8df;
+  background: rgba(16, 19, 22, 0.78);
   font-size: 12px;
   text-align: left;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
@@ -664,9 +784,22 @@ h1 {
 .register-option[aria-selected="true"] { color: var(--accent); font-weight: 600; }
 .register-option svg { color: var(--accent); flex-shrink: 0; }
 
-/* Fix level segmented control */
-.grammar-level-picker { width: 232px; flex: 0 0 232px; padding-top: 5px; display: flex; flex-direction: column; align-items: flex-end; }
-.level-picker-label { align-self: flex-start; color: #b4bcb9; text-shadow: 0 1px 10px rgba(16, 19, 22, 0.92); }
+/* Fix level segmented control — anchored right of tagline, left of 3D book */
+.grammar-level-picker {
+  width: 244px;
+  flex: 0 0 244px;
+  padding: 9px 11px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(22, 27, 31, 0.86), rgba(15, 19, 22, 0.9));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 24px -18px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.level-picker-label { align-self: flex-start; color: var(--warm); font-size: 9px; letter-spacing: 0.14em; }
 .level-segmented {
   position: relative;
   display: grid;
@@ -1741,12 +1874,12 @@ h1 {
 
 /* Witty modern-meets-classical editorial dialogue pills */
 .collage-bubbles {
-  top: 230px;
-  right: 20px;
+  top: 294px;
+  right: 76px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
   opacity: 0.94;
   transform: translate3d(calc(var(--px, 0) * 14px), calc(var(--py, 0) * 8px), 0);
   animation: collage-unfold-plain 620ms var(--ease) 300ms both;
@@ -1774,7 +1907,7 @@ h1 {
   background: linear-gradient(155deg, rgba(58, 42, 34, 0.82), rgba(34, 24, 20, 0.86));
   border: 1px solid rgba(223, 194, 154, 0.26);
   border-bottom-left-radius: 3px;
-  margin-right: 46px;
+  margin-right: 0;
   animation: bubble-float-b 8.2s ease-in-out infinite alternate;
 }
 
@@ -2978,26 +3111,31 @@ h1 {
   to { transform: rotate(360deg); }
 }
 
+/* Hide decorative dialogue pills when desktop isn't wide enough to clear the 3D book */
+@media (max-width: 1280px) {
+  .collage-bubbles { display: none; }
+}
+
 /* Medium-compact desktop wrapping for 3D book */
 @media (max-width: 1080px) {
   .hero-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 20px 26px;
+    grid-template-columns: 1fr;
+    gap: 18px;
+    align-items: start;
   }
-  .hero-copy {
+  .hero-main {
     grid-column: 1;
     grid-row: 1;
   }
-  .register-picker,
-  .grammar-level-picker {
-    grid-column: 2;
-    grid-row: 1;
-  }
   .vintage-book-slot {
-    grid-column: 1 / -1;
+    grid-column: 1;
     grid-row: 2;
     justify-self: center;
     padding-top: 2px;
+  }
+  .hero-tagline-row {
+    flex-wrap: wrap;
+    gap: 16px;
   }
   .colophon-stamp { display: none; }
 }
@@ -3078,9 +3216,10 @@ h1 {
   .live-pill, .colophon-stamp { display: none; }
   .content-wrap { padding-top: 24px; padding-bottom: 24px; }
   .hero-row { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-bottom: 22px; }
-  .liquid-title { margin-bottom: 8px; gap: 6px 10px; }
-  .liquid-title-stage { font-size: 27px; }
+  .liquid-title { margin-bottom: 10px; gap: 6px 10px; }
+  .liquid-title-stage { font-size: 36px; }
   .liquid-title-meta { display: none; }
+  .hero-tagline-row { flex-direction: column; align-items: stretch; gap: 14px; }
   .vintage-book-slot { align-self: center; padding: 2px 0 0; }
   .register-picker, .grammar-level-picker { width: 100%; flex: none; padding-top: 4px; align-items: stretch; }
   .register-menu { max-height: 260px; }
@@ -3166,8 +3305,9 @@ h1 {
   .collage-layer, .collage-drift, .editorial-bubble, .masthead-drips .drip, .masthead-drips .drip-drop { animation: none !important; transform: none !important; }
   .collage-masthead { opacity: 0.42 !important; clip-path: none !important; }
   .panel-card::before { display: none; }
-  .liquid-title-reveal { display: none !important; }
-  .liquid-title-sheen { animation: none !important; background-position: 45% 0 !important; opacity: 0.72 !important; }
+  .liquid-crt-mask, .liquid-title-rim { display: none !important; }
+  .crt-cyan, .crt-red { animation: none !important; }
+  .liquid-title-sheen { animation: none !important; background-position: 45% 0 !important; opacity: 0.65 !important; }
   .collage-bust { transform: rotate(2deg) !important; }
   .collage-parchment { transform: rotate(-2.5deg) !important; }
   .collage-column { transform: rotate(-2deg) !important; }
